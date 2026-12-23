@@ -94,12 +94,13 @@
       const began = new Map<number, number>()
       if (first) { show(step); playing = true }
       first = false
+      let done = i
       try {
         await speech.speak(
           group.map(({ at, gap: g }) => { const b = queue[at]!.beat as Extract<Beat, { kind: 'line' }>; return { text: b.line.text, speaker: b.line.character, voice: session.cast[b.line.character]?.voice || undefined, gapMs: g * 1000 } }),
           session.lang,
           (n) => { if (mine !== run) return; const at = group[n]!.at; began.set(n, performance.now()); show(queue[at]!); playing = true },
-          (n) => { const t = began.get(n); const b = queue[group[n]!.at]!.beat; if (t && b.kind === 'line') measured.set(b.line.elementId, Math.max(0.3, (performance.now() - t) / 1000)) },
+          (n) => { done = group[n]!.at + 1; const t = began.get(n); const b = queue[group[n]!.at]!.beat; if (t && b.kind === 'line') measured.set(b.line.elementId, Math.max(0.3, (performance.now() - t) / 1000)) },
         )
         i = k
       } catch (e) {
@@ -107,6 +108,8 @@
         if (e instanceof Interrupted) { stop(); return }
         note = `${(e as Error).message} Das Animatic läuft stumm weiter.`
         voiceOn = false
+        // Dort weitermachen, wo die Stimme ausfiel, nicht am Anfang des Gesprächs.
+        i = Math.max(i, done)
       }
     }
     if (mine === run) { stop(); index = Math.max(0, line.shots.length - 1); pos = line.seconds }
@@ -144,7 +147,7 @@
     <p class="sub" aria-live="off">{#if caption}<b>{caption.who}</b> {caption.text}{:else if shot}<span>{shot.shot.caption}</span>{/if}</p>
   </div>
   <div class="line">
-    <div class="track">
+    <div class={['track', { dense: line.shots.length > 40 }]}>
       {#each line.shots as s, i (s.shot.id)}
         <button class={[toneOf.get(s.shot.id), { on: i === index }]} style:flex-grow={s.seconds} aria-label="Zu Bild {i + 1} springen" onclick={() => jump(i)}></button>
       {/each}
@@ -178,7 +181,7 @@
 
 <style>
   /* Vorführraum: immer dunkel, unabhängig vom Farbschema */
-  dialog[open] { color-scheme: dark; display: grid; grid-template-rows: minmax(0, 1fr) auto; width: 100vw; height: 100dvh; background: #141414; color: #ededeb; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  dialog[open] { --panel: #292929; --raised: #373737; --field: #1f1f1f; --ink: #ededeb; --muted: #b6b6b4; --rule: rgb(255 255 255 / .16); --red: #ff7660; color-scheme: dark; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); width: 100vw; height: 100dvh; background: #141414; color: #ededeb; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .screen { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; padding: 20px 20px 0; container-type: size; }
   .mask { overflow: hidden; background: #fff; width: min(100cqw - 0px, (100cqh - 96px) * 16 / 9); aspect-ratio: 16 / 9; }
   .frame { width: 100%; height: 100%; will-change: transform; }
@@ -188,15 +191,17 @@
   .sub span { color: #b6b6b4; }
   .line { padding: 0 20px 14px; }
   .track { position: relative; display: flex; gap: 2px; height: 34px; }
-  .track button { flex: 1 1 0; min-width: 4px; background: var(--innen-tag); opacity: .5; }
+  .track.dense { gap: 0; }
+  .track button { flex: 1 1 0; min-width: 0; background: var(--innen-tag); opacity: .5; }
   .track button.aussen-tag { background: var(--aussen-tag); }
   .track button.innen-nacht { background: var(--innen-nacht); }
   .track button.aussen-nacht { background: var(--aussen-nacht); }
   .track button.on, .track button:hover { opacity: 1; }
   .head { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1px; background: #ff4a30; pointer-events: none; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .controls :global(.btn:hover:not(:disabled)), .icon:hover:not(:disabled) { background: #4a4a4a; }
   .play { background: #ededeb; color: #111; }
-  .play:hover:not(:disabled) { background: #fff; }
+  .play:hover:not(:disabled) { background: #fff; color: #111; }
   .time { margin: 0 12px; }
   .end { margin-left: auto; }
   .check { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-right: 8px; }

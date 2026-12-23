@@ -29,10 +29,18 @@ const TIME_WORDS: [RegExp, DayPart][] = [
 ]
 const CONTINUITY = /^(?:SPÄTER|KURZ DARAUF|DIREKT DANACH|DURCHGEHEND|WEITER|LATER|CONTINUOUS|MOMENTS LATER|SAME(?: TIME)?|GLEICHZEITIG)(?![\p{L}])/iu
 
-/** Beginnt der Text wie eine Szenenüberschrift? */
+/**
+ * Beginnt der Text wie eine Szenenüberschrift? „Innen“ und „Außen“ sind auch gewöhnliche
+ * Satzanfänge („Außen heult der Wind.“), deshalb zählen sie nur mit Punkt, Schrägstrich oder in Versalien.
+ */
 export function looksLikeHeading(text: string): boolean {
-  return /^(?:INT|EXT|EST|INT\.?\s*\/\s*EXT|EXT\.?\s*\/\s*INT|I\s*\/\s*E|INNEN|AUSSEN|AUßEN|INNEN\s*\/\s*AUSSEN|AUSSEN\s*\/\s*INNEN)(?:\.\s*|\s+)/iu.test(text)
+  if (/^(?:INT|EXT|EST|INT\.?\s*\/\s*EXT|EXT\.?\s*\/\s*INT|I\s*\/\s*E)(?:\.\s*|\s+)/i.test(text)) return true
+  if (/^(?:INNEN|AUSSEN|AUßEN)(?:\s*\/\s*(?:INNEN|AUSSEN|AUßEN))?(?:\.|\s*\/)/iu.test(text)) return true
+  return /^(?:INNEN|AUSSEN|AUßEN)\s+/u.test(text)
 }
+
+/** Steht vorn schon innen oder außen? Für Zeilen, die bereits Überschrift sind. */
+export const hasPlace = (text: string) => /^(?:INT|EXT|EST|I\s*\/\s*E|INNEN|AUSSEN|AUßEN)(?![\p{L}])/iu.test(text)
 
 export function dayPartOf(text: string): DayPart {
   for (const [re, part] of TIME_WORDS) if (re.test(text)) return part

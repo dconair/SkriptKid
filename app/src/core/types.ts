@@ -90,6 +90,8 @@ export interface Project {
   author: string
   contact: string
   draft: string
+  /** Weitere Felder des Titelblatts aus Fountain (Credit, Source …), bleiben beim Export erhalten */
+  extra?: [string, string][]
   lang: Lang
   format: FormatId
   sceneNumbers: boolean

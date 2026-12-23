@@ -33,7 +33,7 @@
 <dialog class="dialog" bind:this={dialog} {onclose} aria-labelledby="set-t">
   <header><h2 id="set-t">Skript und Verbindung</h2><button class="icon" aria-label="Schließen" onclick={() => dialog.close()}><Icon name="close" /></button></header>
   <div class="grid">
-    <label><span class="label">Titel</span><input value={session.title} oninput={(e) => edit('title', e.currentTarget.value)} /></label>
+    <label><span class="label">Titel</span><textarea rows="1" value={session.title} oninput={(e) => edit('title', e.currentTarget.value)}></textarea></label>
     <label><span class="label">Autorin oder Autor</span><input value={session.author} oninput={(e) => edit('author', e.currentTarget.value)} /></label>
     <label><span class="label">Fassung</span><input value={session.draft} placeholder="2. Fassung, 14. Januar" oninput={(e) => edit('draft', e.currentTarget.value)} /></label>
     <label><span class="label">Kontakt fürs Titelblatt</span><textarea rows="2" value={session.contact} oninput={(e) => edit('contact', e.currentTarget.value)}></textarea></label>

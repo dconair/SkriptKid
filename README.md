@@ -41,6 +41,7 @@ npx tauri dev                      # macOS
 npx tauri build                    # macOS: .app und .dmg
 npx tauri ios init && npx tauri ios dev
 npx tauri android init && npx tauri android dev
+npx tauri icon src-tauri/icons/icon.png   # nach jedem init: eigenes App-Symbol statt des Tauri-Logos
 ```
 
 iOS und macOS brauchen einen Mac mit Xcode. Android braucht SDK, NDK und JDK 17 oder neuer. `src-tauri/gen` wird von `init` erzeugt und liegt nicht im Repo.

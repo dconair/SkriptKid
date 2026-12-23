@@ -1,6 +1,6 @@
 import { history } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
-import { Fragment, Slice } from 'prosemirror-model'
+import { Fragment, Slice, type Node } from 'prosemirror-model'
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { cueName } from '../core/character'
@@ -8,22 +8,29 @@ import { parseFountain, toFountain } from '../core/fountain'
 import { looksLikeHeading } from '../core/heading'
 import { contdText, layoutScript, moreText, type Layout } from '../core/layout'
 import { NON_PRINTING, uid, type FormatId, type Lang } from '../core/types'
-import { buildKeymap } from './commands'
+import { buildKeymap, type EditorHooks } from './commands'
 import { attrsOf, fromDoc, schema, toNode } from './schema'
 
-/** Eindeutige IDs: Teilen und Einfügen kopieren Attribute, Bilder und Auszüge hängen aber an der ID. */
+/**
+ * Eindeutige IDs: Teilen und Einfügen verdoppeln sie, Bilder und Auszüge hängen aber daran.
+ * Bei doppelten IDs behält sie der Absatz mit Text, dann der schon vorhandene, dann der erste.
+ * So nimmt eine ausgeschnittene Szene ihr Storyboard mit, und eine Kopie bekommt eigene IDs.
+ */
 const ids = new Plugin({
-  appendTransaction(trs, _old, state) {
+  appendTransaction(trs, old, state) {
     if (!trs.some((t) => t.docChanged)) return null
-    const seen = new Set<string>()
-    const tr = state.tr
-    state.doc.forEach((n, pos) => {
+    const known = new Set<Node>()
+    old.doc.forEach((n) => known.add(n))
+    const owner = new Map<string, { index: number; rank: number }>()
+    state.doc.forEach((n, _pos, index) => {
       const { id } = attrsOf(n)
-      if (id && !seen.has(id)) { seen.add(id); return }
-      const fresh = uid()
-      seen.add(fresh)
-      tr.setNodeAttribute(pos, 'id', fresh)
+      if (!id) return
+      const rank = (n.content.size ? 2 : 0) + (known.has(n) ? 1 : 0)
+      const best = owner.get(id)
+      if (!best || rank > best.rank) owner.set(id, { index, rank })
     })
+    const tr = state.tr
+    state.doc.forEach((n, pos, index) => { if (owner.get(attrsOf(n).id)?.index !== index) tr.setNodeAttribute(pos, 'id', uid()) })
     return tr.docChanged ? tr.setMeta('addToHistory', false) : null
   },
 })
@@ -145,10 +152,22 @@ function pages(initial: ViewOptions) {
 
 const clipboard = new Plugin({
   props: {
+    // Word und Webseiten brechen ihren Quelltext um. Das sind keine Zeilenumbrüche im Text.
+    transformPastedHTML(html) {
+      if (html.includes('data-pm-slice')) return html
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+      while (walk.nextNode()) {
+        const t = walk.currentNode as Text
+        t.data = t.data.replace(/[ \t\r\n]+/g, ' ')
+        if (!t.previousSibling || t.previousSibling.nodeName === 'BR') t.data = t.data.trimStart()
+      }
+      return doc.body.innerHTML
+    },
     clipboardTextParser(text, $context) {
       const clean = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '')
       if (!clean.includes('\n')) return new Slice(Fragment.from(clean ? schema.text(clean, $context.marks()) : null), 0, 0)
-      const nodes = parseFountain('\n' + clean).elements.map(toNode)
+      const nodes = parseFountain(clean, true).elements.map(toNode)
       return new Slice(Fragment.from(nodes), 0, 0)
     },
     clipboardTextSerializer(slice) {
@@ -159,6 +178,6 @@ const clipboard = new Plugin({
   },
 })
 
-export function buildPlugins(options: ViewOptions, onEmpty: () => void): Plugin[] {
-  return [keymap(buildKeymap(onEmpty)), autoformat, ids, history({ newGroupDelay: 600 }), pages(options), clipboard]
+export function buildPlugins(options: ViewOptions, hooks: EditorHooks): Plugin[] {
+  return [keymap(buildKeymap(hooks)), autoformat, ids, history({ newGroupDelay: 600 }), pages(options), clipboard]
 }

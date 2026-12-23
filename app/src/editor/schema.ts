@@ -14,10 +14,10 @@ export const schema = new Schema({
       defining: true,
       attrs: { type: { default: 'action' }, id: { default: '' }, dual: { default: false }, sceneNumber: { default: null }, breakBefore: { default: false } },
       parseDOM: [
-        { tag: 'p[data-type]', getAttrs: (d) => ({ type: readType(d.getAttribute('data-type')) }) },
+        { tag: 'p[data-type]', getAttrs: (d) => ({ type: readType(d.getAttribute('data-type')), id: d.getAttribute('data-id') ?? '', dual: d.hasAttribute('data-dual'), sceneNumber: d.getAttribute('data-scene'), breakBefore: d.hasAttribute('data-break') }) },
         { tag: 'p' }, { tag: 'h1' }, { tag: 'h2' }, { tag: 'h3' }, { tag: 'li' }, { tag: 'div' },
       ],
-      toDOM: (n) => ['p', { class: `el el-${n.attrs.type}`, 'data-type': n.attrs.type, 'data-id': n.attrs.id }, 0],
+      toDOM: (n) => ['p', { class: `el el-${n.attrs.type}`, 'data-type': n.attrs.type, 'data-id': n.attrs.id, ...(n.attrs.dual && { 'data-dual': '' }), ...(n.attrs.sceneNumber && { 'data-scene': n.attrs.sceneNumber }), ...(n.attrs.breakBefore && { 'data-break': '' }) }, 0],
     },
     text: {},
   },

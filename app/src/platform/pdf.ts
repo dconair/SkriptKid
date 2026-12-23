@@ -2,7 +2,8 @@ import type { PDFFont, PDFPage } from '@cantoo/pdf-lib'
 import { FORMATS } from '../core/format'
 import { cueName } from '../core/character'
 import { contdText, layoutScript, moreText, toLayoutElements } from '../core/layout'
-import { MOVES, SIZES } from '../core/shots'
+import { MOVES, SIZES, shotLetter } from '../core/shots'
+import { wrap } from '../core/wrap'
 import { shotSvg, type Look } from '../core/sketch'
 import { speakers } from '../core/timing'
 import { textOf, UPPERCASE, type Project, type Run } from '../core/types'
@@ -47,11 +48,12 @@ export async function scriptPdf(project: Project, bytes: FontBytes): Promise<Uin
   const put = (page: PDFPage, s: string, x: number, top: number, font = 0) => { if (s.trim()) page.drawText(clean(s), { x, y: y(page, top), size: 12, font: fonts.text[font]!, color: ink }) }
   const center = (page: PDFPage, s: string, row: number, font = 0) => put(page, s, (f.pageW - [...s].length * CH) / 2, f.top + row * 12, font)
 
+  const fold = (s: string, width: number) => s.split('\n').flatMap((l) => wrap(l, width).map((w) => l.slice(w.start, w.end).trim()))
   const cover = doc.addPage([f.pageW, f.pageH])
   let row = 17
-  for (const l of project.title.toUpperCase().split('\n')) center(cover, l, row++, 1)
-  if (project.author) { center(cover, project.lang === 'de' ? 'von' : 'by', row + 1); row += 3; for (const l of project.author.split('\n')) center(cover, l, row++) }
-  const foot = [...(project.draft ? [project.draft, ''] : []), ...(project.contact ? project.contact.split('\n') : [])]
+  for (const l of fold(project.title.toUpperCase(), 44)) center(cover, l, row++, 1)
+  if (project.author) { center(cover, project.lang === 'de' ? 'von' : 'by', row + 1); row += 3; for (const l of fold(project.author, 44)) center(cover, l, row++) }
+  const foot = [...(project.draft ? [...fold(project.draft, f.cols), ''] : []), ...(project.contact ? fold(project.contact, f.cols) : [])]
   foot.forEach((l, i) => put(cover, l, f.left, f.top + (f.rows - foot.length + i) * 12))
 
   const lay = layoutScript(toLayoutElements(project.elements), project.format)
@@ -151,7 +153,7 @@ export async function boardPdf(project: Project, looks: Record<string, Look>, sc
       page.drawImage(await doc.embedJpg(await rasterize(shotSvg(shot, looks), 960, 540)), { x, y: top - ih, width: cw, height: ih })
       page.drawRectangle({ x, y: top - ih, width: cw, height: ih, borderColor: rgb(0, 0, 0), borderWidth: 0.8 })
       const size = SIZES.find((z) => z.id === shot.size)!.label, move = shot.move === 'fest' ? '' : `, ${MOVES.find((m) => m.id === shot.move)!.label}`
-      page.drawText(clean(`${s.number}${String.fromCharCode(65 + (i % 26))}  ${size}${move}`), { x, y: top - ih - 13, size: 9, font: bold })
+      page.drawText(clean(`${s.number}${shotLetter(i)}  ${size}${move}`), { x, y: top - ih - 13, size: 9, font: bold })
       const max = Math.floor(cw / 4.8)
       let ty = top - ih - 25
       for (const l of lines(shot.caption, max, 3)) { page.drawText(l, { x, y: ty, size: 8, font: regular }); ty -= 10 }

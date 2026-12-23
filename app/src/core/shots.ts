@@ -1,5 +1,5 @@
 import { cueNames } from './character'
-import type { SceneInfo } from './breakdown'
+import { mentions, type SceneInfo } from './breakdown'
 import { textOf, uid, type ScriptElement, type SetPiece, type Shot, type ShotFigure, type ShotSize } from './types'
 
 export const SIZES: { id: ShotSize; label: string; short: string; en: string }[] = [
@@ -25,6 +25,9 @@ export const SET_LABELS: Record<SetPiece, string> = {
   theke: 'Theke', treppe: 'Treppe', auto: 'Auto', baum: 'Baum', haeuser: 'Häuser', strasse: 'Straße', berge: 'Berge',
   wasser: 'Wasser', laterne: 'Laterne', bank: 'Bank',
 }
+
+/** 0 → A, 25 → Z, 26 → AA */
+export const shotLetter = (i: number) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26))
 
 /** Wörter im Text, die eine Kulisse nahelegen */
 const SET_WORDS: [RegExp, SetPiece][] = [
@@ -63,7 +66,7 @@ export function autoShots(elements: ScriptElement[], scene: SceneInfo): Shot[] {
   const text = body.map(textOf).join(' ')
   const pose = /\bsitz|bank|stuhl|steuer|sofa|\bsits?\b/i.test(text) ? 'sitzt' as const : 'steht' as const
   const figure = (name: string, x = seat(name)): ShotFigure => ({ name, x, facing: x < 0.5 ? 'rechts' : x > 0.5 ? 'links' : 'kamera', pose })
-  const mentioned = (t: string) => people.filter((n) => t.toUpperCase().includes(n))
+  const mentioned = (t: string) => people.filter((n) => mentions(n, t))
   const make = (size: ShotSize, figures: ShotFigure[], caption: string, covers: string[]): Shot => ({
     id: uid('s'), size, angle: 'normal', move: 'fest', figures, set: size === 'gross' || size === 'nah' ? set.slice(0, 1) : set,
     exterior, night, caption, covers, strokes: [],

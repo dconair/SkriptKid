@@ -66,8 +66,13 @@ export function layoutScript(source: LayoutElement[], formatId: FormatId): Layou
   let r = 0
 
   const items: Item[] = []
+  /** Seitenumbruch vor einer Notiz gilt für das nächste gedruckte Element. */
+  const forced = new Set<number>()
+  let pending = false
   source.forEach((e, el) => {
+    pending ||= !!e.breakBefore
     if (NON_PRINTING.has(e.type)) return
+    if (pending) { forced.add(el); pending = false }
     const spec = format.blocks[e.type]
     const text = printText(e.type, e.text)
     items.push({ el, type: e.type, text, lines: wrapCached(text, spec.width), before: spec.before, base: 0, width: spec.width })
@@ -216,7 +221,7 @@ export function layoutScript(source: LayoutElement[], formatId: FormatId): Layou
   let i = 0
   while (i < items.length) {
     const it = items[i]!
-    if (source[it.el]!.breakBefore && r > 0) breakPage(it.el, 0)
+    if (forced.has(it.el) && r > 0) breakPage(it.el, 0)
 
     if (it.type === 'character') {
       const body: Item[] = []

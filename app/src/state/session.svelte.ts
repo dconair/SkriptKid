@@ -1,5 +1,5 @@
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state'
-import { redo, redoDepth, undo, undoDepth } from 'prosemirror-history'
+import { closeHistory, redo, redoDepth, undo, undoDepth } from 'prosemirror-history'
 import type { EditorView } from 'prosemirror-view'
 import { breakdown, emptyMeta, type Breakdown, type SceneInfo } from '../core/breakdown'
 import type { Layout } from '../core/layout'
@@ -21,6 +21,7 @@ export class Session {
   format = $state<FormatId>('a4')
   sceneNumbers = $state(false)
   sample = false
+  private extra?: [string, string][]
   shots = $state<Record<string, Shot[]>>({})
   scenes = $state<Record<string, SceneMeta>>({})
   cast = $state<Record<string, CastEntry>>({})
@@ -40,18 +41,23 @@ export class Session {
 
   editor: EditorState
   view: EditorView | null = null
+  leaving = false
   private paged = true
   private fresh: ReadonlySet<string> = new Set()
   private infoTimer = 0
   private saveTimer = 0
+  /** Nach dem Schließen darf eine späte Antwort nichts mehr überschreiben. */
+  private closed = false
+  private changes = 0
+  private written = 0
 
   constructor(p: Project) {
     this.id = p.id
     this.title = p.title; this.author = p.author; this.contact = p.contact; this.draft = p.draft
-    this.lang = p.lang; this.format = p.format; this.sceneNumbers = p.sceneNumbers; this.sample = !!p.sample
+    this.lang = p.lang; this.format = p.format; this.sceneNumbers = p.sceneNumbers; this.sample = !!p.sample; this.extra = p.extra
     this.shots = p.shots; this.scenes = p.scenes; this.cast = p.cast
     const doc = toDoc(p.elements)
-    this.editor = EditorState.create({ doc, plugins: buildPlugins(this.options(), () => { this.pickerOpen = true }) })
+    this.editor = EditorState.create({ doc, plugins: buildPlugins(this.options(), { onEmpty: () => { this.pickerOpen = true }, leaving: () => this.leaving }) })
     this.read()
     this.info = breakdown(this.project(), this.layout)
   }
@@ -80,7 +86,9 @@ export class Session {
 
   /** Auszüge neu berechnen und speichern; gebündelt, damit Tippen flüssig bleibt. */
   touch() {
-    this.saved = 'nein'
+    if (this.closed) return
+    this.changes++
+    if (this.saved !== 'fehler') this.saved = 'nein'
     clearTimeout(this.infoTimer)
     this.infoTimer = window.setTimeout(() => { this.info = breakdown(this.project(), this.layout) }, 120)
     clearTimeout(this.saveTimer)
@@ -94,15 +102,20 @@ export class Session {
 
   async save(): Promise<void> {
     clearTimeout(this.saveTimer)
-    if (this.saved === 'ja') return
-    try { await saveProject(this.project()); this.saved = 'ja' } catch { this.saved = 'fehler' }
+    // Während des Schreibens kann weitergetippt werden: Erst fertig, wenn nichts Neues dazukam.
+    while (this.written !== this.changes) {
+      const at = this.changes
+      try { await saveProject(this.project()) } catch { this.saved = 'fehler'; return }
+      this.written = Math.max(this.written, at)
+    }
+    this.saved = 'ja'
   }
 
   project(): Project {
     return {
       id: this.id, title: this.title, author: this.author, contact: this.contact, draft: this.draft, lang: this.lang, format: this.format,
       sceneNumbers: this.sceneNumbers, elements: this.elements, shots: $state.snapshot(this.shots), scenes: $state.snapshot(this.scenes),
-      cast: $state.snapshot(this.cast), ...(this.sample && { sample: true }), updatedAt: Date.now(),
+      cast: $state.snapshot(this.cast), ...(this.sample && { sample: true }), ...(this.extra && { extra: this.extra }), updatedAt: Date.now(),
     }
   }
 
@@ -141,19 +154,20 @@ export class Session {
 
   /** Neue Szene hinter der aktuellen einsetzen */
   insertScene(elements: ScriptElement[], meta: SceneMeta, shots: Shot[]) {
+    this.info = breakdown(this.project(), this.layout)
     const at = this.scene ? this.scene.to : this.elements.length
     const id = elements[0]!.id
     this.scenes[id] = meta
     if (shots.length) this.shots[id] = shots
     this.highlight(elements)
-    this.dispatch(insertElements(this.editor, elements, at).setMeta(pageKey, this.options()))
+    this.dispatch(closeHistory(insertElements(this.editor, elements, at)).setMeta(pageKey, this.options()))
     this.refresh()
     this.goTo(this.elements.findIndex((e) => e.id === id), false)
   }
 
   replace(from: number, to: number, elements: ScriptElement[]) {
     this.highlight(elements)
-    this.dispatch(replaceRange(this.editor, from, to, elements).setMeta(pageKey, this.options()))
+    this.dispatch(closeHistory(replaceRange(this.editor, from, to, elements)).setMeta(pageKey, this.options()))
     this.refresh()
   }
 
@@ -183,6 +197,8 @@ export class Session {
 
   destroy() {
     void this.save()
+    this.closed = true
+    clearTimeout(this.saveTimer)
     clearTimeout(this.infoTimer)
     this.view?.destroy()
     this.view = null

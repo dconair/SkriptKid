@@ -160,10 +160,18 @@ const newline: Command = (state, dispatch) => {
   return true
 }
 
-export function buildKeymap(onEmpty: () => void): Record<string, Command> {
+export interface EditorHooks {
+  /** Enter in leerer Zeile: Elementwahl zeigen */
+  onEmpty: () => void
+  /** Nach Escape gehört die nächste Tab-Taste dem Browser, sonst wäre der Editor eine Tastaturfalle. */
+  leaving: () => boolean
+}
+
+export function buildKeymap({ onEmpty, leaving }: EditorHooks): Record<string, Command> {
+  const unlessLeaving = (cmd: Command): Command => (state, dispatch, view) => (leaving() ? false : cmd(state, dispatch, view))
   const keys: Record<string, Command> = {
     ...baseKeymap,
-    Enter: enter(onEmpty), 'Shift-Enter': newline, Tab: tab, 'Shift-Tab': shiftTab, Backspace: backspace,
+    Enter: enter(onEmpty), 'Shift-Enter': newline, Tab: unlessLeaving(tab), 'Shift-Tab': unlessLeaving(shiftTab), Backspace: backspace,
     'Mod-b': toggleMark(schema.marks.b!), 'Mod-i': toggleMark(schema.marks.i!), 'Mod-u': toggleMark(schema.marks.u!),
     'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo, 'Mod-a': selectAll,
   }

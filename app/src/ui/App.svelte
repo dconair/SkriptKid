@@ -102,6 +102,13 @@
       if (view === 'storyboard') document.querySelector(`[data-scene="${s.id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }, 40)
   }
+  let opener: Element | null = null
+  function sheetFocus(node: HTMLElement) {
+    if (!narrow) return
+    opener = document.activeElement
+    node.focus({ preventScroll: true })
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }) }
+  }
   function describe() { side = 'claude'; if (narrow) sheet = true }
 </script>
 
@@ -142,7 +149,9 @@
     </main>
 
     {#if view === 'skript' && (!narrow || sheet)}
-      <aside class={["right", { sheet: narrow }]}>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <aside class={["right", { sheet: narrow }]} tabindex="-1" aria-label="Szene und Claude" {@attach sheetFocus}
+        onkeydown={(e) => { if (narrow && e.key === 'Escape') { e.preventDefault(); sheet = false } }}>
         <div class="switch">
           <button aria-pressed={side === 'bedarf'} onclick={() => (side = 'bedarf')}>Szene</button>
           <button aria-pressed={side === 'claude'} onclick={() => (side = 'claude')}>Mit Claude schreiben</button>
@@ -186,6 +195,7 @@
   main { grid-area: main; min-width: 0; min-height: 0; position: relative; }
   .view { height: 100%; position: relative; }
   .right { grid-area: right; width: 340px; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
+  .right:focus-visible { outline: none; }
   .switch { display: flex; align-items: center; gap: 2px; padding: 6px 12px 0; }
   .switch button:not(.icon) { min-height: 40px; padding: 0 8px; font-weight: 500; color: var(--muted); }
   .switch button[aria-pressed='true'] { color: var(--ink); font-weight: 700; }
@@ -193,8 +203,12 @@
   .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .right.sheet { grid-area: main; justify-self: end; width: min(400px, 100%); z-index: 4; }
   .app.narrow { grid-template-columns: 232px minmax(0, 1fr); grid-template-areas: 'top top' 'left main'; }
+  @media (max-width: 960px) { .app.narrow { grid-template-columns: 200px minmax(0, 1fr); } }
   .app.compact { grid-template: 'top' auto 'main' minmax(0, 1fr) 'bottom' auto / minmax(0, 1fr); }
   .compact .right.sheet { width: 100%; }
+  /* Auf Tablets schrumpft der Titel, Reiter und Werkzeuge überdecken sich nie. */
+  .narrow .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .narrow .top nav button { padding: 0 12px; }
   .compact .top { gap: 4px; grid-template-columns: minmax(0, 1fr) auto; padding-right: 8px; }
   .compact .title .quiet { display: none; }
   .bottom { grid-area: bottom; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--rule); }

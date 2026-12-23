@@ -1,16 +1,23 @@
 import type { EditorState } from 'prosemirror-state'
 import { cueName } from '../core/character'
-import { looksLikeHeading, parseHeading, placeWord } from '../core/heading'
+import { hasPlace, parseHeading, placeWord } from '../core/heading'
 import type { Lang } from '../core/types'
 import { attrsOf } from './schema'
 import { current, previousSpeaker } from './commands'
 
+/** `exact`: Der getippte Text ist schon ein vollständiger Name. Dann übernimmt Enter nichts ungefragt. */
+export interface Suggestions { items: Suggestion[]; exact: boolean }
 export interface Suggestion { label: string; hint?: string; from: number; to: number; insert: string }
 
 const TIMES: Record<Lang, string[]> = { de: ['TAG', 'NACHT', 'MORGEN', 'ABEND'], en: ['DAY', 'NIGHT', 'MORNING', 'EVENING'] }
 const upper = (s: string) => s.toUpperCase()
 
-export function suggest(state: EditorState, lang: Lang): Suggestion[] {
+export function suggest(state: EditorState, lang: Lang): Suggestions {
+  let exact = false
+  const items = find()
+  return { items, exact }
+
+  function find(): Suggestion[] {
   const cur = current(state)
   if (!cur || !state.selection.empty) return []
   const size = cur.node.content.size
@@ -32,6 +39,7 @@ export function suggest(state: EditorState, lang: Lang): Suggestion[] {
       const name = cueName(n.textContent)
       if (name) counts.set(name, (counts.get(name) ?? 0) + 1 + i / 1e6)
     })
+    exact = counts.has(typed)
     const reply = previousSpeaker(state, cur.index)
     return [...counts.keys()].filter((n) => n.startsWith(typed) && n !== typed)
       .sort((a, b) => Number(b === reply) - Number(a === reply) || counts.get(b)! - counts.get(a)!)
@@ -40,7 +48,7 @@ export function suggest(state: EditorState, lang: Lang): Suggestion[] {
 
   if (cur.type === 'scene') {
     const typed = upper(text)
-    if (!looksLikeHeading(text + ' ')) {
+    if (!hasPlace(text)) {
       const opts = (['INT', 'EXT', 'INT/EXT'] as const).map((p) => placeWord(p, lang) + ' ')
       return opts.filter((o) => o.startsWith(typed) || (lang === 'de' && (typed === 'I' || typed === 'E' || typed === 'A') && o[0] === (typed === 'E' ? 'A' : typed))).map((o) => all(o))
     }
@@ -61,6 +69,7 @@ export function suggest(state: EditorState, lang: Lang): Suggestion[] {
       const name = upper([x.location, x.sub].filter(Boolean).join(' – '))
       if (name) places.set(name, (places.get(name) ?? 0) + 1)
     })
+    exact = places.has(part)
     return [...places.keys()].filter((n) => n.startsWith(part) && n !== part).sort((a, b) => places.get(b)! - places.get(a)!)
       .slice(0, 6).map((n) => ({ label: n, from: start + prefix.length, to: start + size, insert: (/\s$/.test(prefix) ? '' : ' ') + n + ' – ' }))
   }
@@ -71,4 +80,5 @@ export function suggest(state: EditorState, lang: Lang): Suggestion[] {
     return opts.filter((o) => o.startsWith(typed) && o !== typed).map((o) => all(o))
   }
   return []
+  }
 }

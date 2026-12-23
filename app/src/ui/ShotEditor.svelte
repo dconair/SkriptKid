@@ -33,19 +33,24 @@
     for (let i = 1; i < p.length - 1; i++) { const [x, y] = p[i]!, [nx, ny] = p[i + 1]!; d += `Q${x} ${y} ${Math.round((x + nx) * 5) / 10} ${Math.round((y + ny) * 5) / 10}` }
     return d
   }
+  /** Nur ein Zeiger zeichnet; Handballen und zweiter Finger bleiben draußen. Ein Stift löst eine Berührung ab. */
+  let pointer: { id: number; type: string } | null = null
   function down(e: PointerEvent) {
-    if (e.button) return
+    if (e.button || (pointer && !(e.pointerType === 'pen' && pointer.type === 'touch'))) return
+    pointer = { id: e.pointerId, type: e.pointerType }
     e.preventDefault()
     pad.setPointerCapture(e.pointerId)
     live = [point(e)]
   }
   function movePen(e: PointerEvent) {
-    if (!live.length) return
+    if (!live.length || e.pointerId !== pointer?.id) return
     const more = (e.getCoalescedEvents?.() ?? []).map(point)
     const add = more.length ? more : [point(e)]
     live = [...live, ...add.filter(([x, y]) => Math.hypot(x - live[live.length - 1]![0], y - live[live.length - 1]![1]) > 1)]
   }
-  function up() {
+  function up(e: PointerEvent) {
+    if (e.pointerId !== pointer?.id) return
+    pointer = null
     if (live.length) change({ strokes: [...shot.strokes, { d: path(live), w: WIDTH[tool], tone: tool }] })
     live = []
   }
@@ -189,8 +194,11 @@
   label.btn:focus-within { outline: 2.5px solid var(--red); outline-offset: 2px; }
   @media (max-width: 860px) {
     dialog[open] { display: block; width: 100vw; height: 100dvh; overflow-y: auto; }
-    .stage { position: sticky; top: 0; z-index: 1; padding: max(8px, env(safe-area-inset-top)) 12px 10px; overflow: visible; }
+    .stage { padding: max(8px, env(safe-area-inset-top)) 12px 10px; overflow: visible; }
+    .pad { width: 100%; max-width: calc((100dvh - 130px) * 16 / 9); margin: 0 auto; }
     .source { display: none; }
     .props { overflow: visible; padding-bottom: 60px; }
   }
+  /* Das Bild bleibt beim Einstellen sichtbar, aber nur, wenn darunter genug Platz ist. */
+  @media (max-width: 860px) and (min-height: 700px) { .stage { position: sticky; top: 0; z-index: 1; } }
 </style>

@@ -39,6 +39,9 @@ export interface Breakdown {
 
 const words = (s: string) => s.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length ?? 0
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Kommt der Name als ganzes Wort vor? „UTE“ steckt nicht in „Heute“. */
+const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?:s|S)?(?![\\p{L}\\p{N}])`, 'iu')
+export const mentions = (name: string, text: string) => nameRe(name).test(text)
 export const emptyMeta = (): SceneMeta => ({ props: [], extras: [], silent: [] })
 
 export function sceneRanges(elements: ScriptElement[]): { from: number; to: number }[] {
@@ -53,7 +56,7 @@ export function breakdown(project: Project, layout?: Layout): Breakdown {
   const ranges = sceneRanges(elements)
   const known = new Set<string>()
   for (const e of elements) if (e.type === 'character') cueNames(textOf(e)).forEach((n) => known.add(n))
-  const matchers = [...known].map((n) => [n, new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?:s|S)?(?![\\p{L}\\p{N}])`, 'iu')] as const)
+  const matchers = [...known].map((n) => [n, nameRe(n)] as const)
 
   const cast = new Map<string, CastInfo>()
   const castOf = (name: string) => {

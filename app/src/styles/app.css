@@ -71,6 +71,11 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .dialog header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .dialog h2 { font-size: 24px; padding-top: 6px; }
 
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50%; z-index: 6; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 24px); background: var(--ink); color: light-dark(#fff, #111); padding: 4px 4px 4px 16px; border-radius: 3px; }
+.toast button:not(.icon) { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; }
+.toast .icon:hover { background: light-dark(#444, #ccc); }
+.toast :focus-visible { outline-color: currentColor; }
+
 @media (pointer: coarse) {
   .btn, .icon, input:where(:not([type='range'], [type='checkbox'], [type='file'])), select { min-height: 44px; }
   .icon { width: 44px; height: 44px; }

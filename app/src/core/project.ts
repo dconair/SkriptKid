@@ -44,8 +44,8 @@ export function importFile(name: string, text: string): Project {
   const lang: Lang = englishHeadings(s.elements) ? 'en' : 'de'
   const format: FormatId = lang === 'en' ? 'letter' : 'a4'
   return newProject({
-    title: s.title.split('\n')[0] || name.replace(/(?:\.(?:fountain|fdx|txt|xml))+$/i, '') || 'Ohne Titel',
-    author: s.author, contact: s.contact, draft: s.draft, elements: s.elements, lang, format, sceneNumbers: s.elements.some((e) => e.sceneNumber),
+    title: s.title || name.replace(/(?:\.(?:fountain|fdx|txt|xml))+$/i, '') || 'Ohne Titel',
+    author: s.author, contact: s.contact, draft: s.draft, ...(s.extra.length && { extra: s.extra }), elements: s.elements, lang, format, sceneNumbers: s.elements.some((e) => e.sceneNumber),
   })
 }
 

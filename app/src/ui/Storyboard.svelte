@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import type { SceneInfo } from '../core/breakdown'
   import { toShots } from '../core/draft'
-  import { MOVES, SIZES, autoShots, coverage } from '../core/shots'
+  import { MOVES, SIZES, autoShots, coverage, shotLetter } from '../core/shots'
   import { shotSvg } from '../core/sketch'
   import { clock, timeline } from '../core/timing'
   import { textOf, uid, type Shot } from '../core/types'
@@ -17,7 +17,9 @@
   let open = $state<{ scene: string; index: number } | null>(null)
   let busy = $state<{ scene: string; ctl: AbortController } | null>(null)
   let error = $state<{ scene: string; text: string } | null>(null)
-  let undo = $state<{ scene: string; shots: Shot[]; text: string } | null>(null)
+  /** `after`: Stand direkt nach der Änderung. Wurde seither gezeichnet, verfällt das Angebot. */
+  let undo = $state.raw<{ scene: string; text: string; after: string | null; run: () => void } | null>(null)
+  const offer = $derived(undo && (undo.after === null || JSON.stringify(session.shots[undo.scene] ?? []) === undo.after) ? undo : null)
   let root: HTMLDivElement
 
   const project = $derived.by(() => { void session.info; return session.project() })
@@ -26,8 +28,8 @@
   const drawn = $derived(session.info.scenes.filter((s) => session.shots[s.id]?.length).map((s) => s.id))
   const size = (s: Shot) => SIZES.find((x) => x.id === s.size)!
   const move = (s: Shot) => MOVES.find((x) => x.id === s.move)!
-  const letter = (i: number) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26))
 
+  onDestroy(() => busy?.ctl.abort())
   onMount(() => {
     // Beim Öffnen zur Szene springen, an der gerade geschrieben wird
     if (session.sceneIndex > 0) root.querySelector(`[data-scene="${session.scene!.id}"]`)?.scrollIntoView({ block: 'start' })
@@ -36,7 +38,7 @@
   function put(scene: string, shots: Shot[], text: string) {
     const old = $state.snapshot(session.shots[scene] ?? []) as Shot[]
     session.shots[scene] = shots
-    undo = old.length ? { scene, shots: old, text } : null
+    undo = old.length ? { scene, text, after: JSON.stringify(shots), run: () => { session.shots[scene] = old } } : null
     session.touch()
   }
   function derive(s: SceneInfo) { put(s.id, autoShots(session.elements, s), `Szene ${s.number} neu aufgelöst`) }
@@ -48,8 +50,9 @@
     const body = session.elements.slice(s.from + 1, s.to).filter((e) => e.type !== 'note' && textOf(e).trim())
     try {
       const r = await ai.run('shots', { lang: session.lang, instruction: '', title: session.title, heading: s.title, characters: s.speaking.concat(s.silent), elements: body.map((e) => ({ type: e.type, text: textOf(e) })) }, ctl.signal)
+      if (ctl.signal.aborted) return
       put(s.id, toShots(r.shots, body.map((e) => e.id), { exterior: s.heading.place === 'EXT', night: s.tone.endsWith('nacht') }), `Szene ${s.number} neu aufgelöst`)
-    } catch (e) { if (!(e instanceof AiError && e.cancelled)) error = { scene: s.id, text: (e as Error).message } } finally { busy = null }
+    } catch (e) { if (!(e instanceof AiError && e.cancelled)) error = { scene: s.id, text: (e as Error).message } } finally { if (busy?.ctl === ctl) busy = null }
   }
 
   function add(s: SceneInfo) {
@@ -65,7 +68,12 @@
     open = { scene: s.id, index: shots.length }
   }
   function remove(scene: string, index: number) {
-    put(scene, (session.shots[scene] ?? []).filter((_, i) => i !== index), 'Bild gelöscht')
+    const list = session.shots[scene] ?? []
+    const gone = $state.snapshot(list[index]) as Shot
+    session.shots[scene] = list.filter((_, i) => i !== index)
+    // Nur das eine Bild kommt zurück, alles andere bleibt, wie es inzwischen ist.
+    undo = { scene, text: 'Bild gelöscht', after: null, run: () => { const now = session.shots[scene] ?? []; session.shots[scene] = [...now.slice(0, index), gone, ...now.slice(index)] } }
+    session.touch()
     open = null
   }
 </script>
@@ -89,8 +97,8 @@
         <ol {@attach reveal({ children: 'li' })}>
           {#each shots as shot, i (shot.id)}
             <li>
-              <button class="panel" onclick={() => (open = { scene: s.id, index: i })} aria-label="Bild {s.number}{letter(i)} bearbeiten: {shot.caption}">{@html shotSvg(shot, session.looks)}</button>
-              <div class="meta"><b>{s.number}{letter(i)}</b><span>{size(shot).label}{shot.move === 'fest' ? '' : `, ${move(shot).label}`}</span><span class="sec">{Math.round(t?.shots[i]?.seconds ?? 0)} s</span></div>
+              <button class="panel" onclick={() => (open = { scene: s.id, index: i })} aria-label="Bild {s.number}{shotLetter(i)} bearbeiten: {shot.caption}">{@html shotSvg(shot, session.looks)}</button>
+              <div class="meta"><b>{s.number}{shotLetter(i)}</b><span>{size(shot).label}{shot.move === 'fest' ? '' : `, ${move(shot).label}`}</span><span class="sec">{Math.round(t?.shots[i]?.seconds ?? 0)} s</span></div>
               <p>{shot.caption}</p>
               {#if cov.orphaned.includes(shot.id)}<p class="error">Die Skriptstelle zu diesem Bild gibt es nicht mehr.</p>{/if}
             </li>
@@ -114,13 +122,13 @@
   {/each}
 </div>
 
-{#if undo}
-  <div class="toast" role="status">{undo.text}<button onclick={() => { session.shots[undo!.scene] = undo!.shots; undo = null; session.touch() }}>Rückgängig</button><button class="icon" aria-label="Hinweis schließen" onclick={() => (undo = null)}><Icon name="close" size={18} /></button></div>
+{#if offer}
+  <div class="toast" role="status">{offer.text}<button onclick={() => { offer.run(); undo = null; session.touch() }}>Rückgängig</button><button class="icon" aria-label="Hinweis schließen" onclick={() => (undo = null)}><Icon name="close" size={18} /></button></div>
 {/if}
 
 {#if open && session.shots[open.scene]?.[open.index]}
   {const s = $derived(session.info.scenes.find((x) => x.id === open!.scene))}
-  <ShotEditor {session} scene={open.scene} bind:index={open.index} label={(i) => `${s?.number ?? ''}${letter(i)}`} onclose={() => (open = null)} onremove={() => remove(open!.scene, open!.index)} />
+  <ShotEditor {session} scene={open.scene} bind:index={open.index} label={(i) => `${s?.number ?? ''}${shotLetter(i)}`} onclose={() => (open = null)} onremove={() => remove(open!.scene, open!.index)} />
 {/if}
 
 <style>
@@ -143,8 +151,5 @@
   li p { font-size: 14px; color: var(--muted); text-wrap: pretty; }
   li p.error { color: var(--red); }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-  .toast { position: absolute; left: 50%; bottom: 20px; translate: -50%; z-index: 6; display: flex; align-items: center; gap: 14px; background: var(--ink); color: light-dark(#fff, #111); padding: 4px 4px 4px 16px; border-radius: 3px; white-space: nowrap; }
-  .toast button:not(.icon) { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; }
-  .toast .icon:hover { background: light-dark(#444, #ccc); }
   @media (max-width: 760px) { .wrap { padding: 18px 14px 80px; } h1 { font-size: 28px; } ol { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); } }
 </style>

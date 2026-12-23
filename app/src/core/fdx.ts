@@ -36,7 +36,14 @@ function paragraph(e: ScriptElement): string {
 export function toFdx(elements: ScriptElement[], meta: FountainMeta = {}): string {
   const out: string[] = []
   // Notizen, Synopsen und Abschnitte haben in FDX kein eigenes Absatzformat und würden gedruckt.
-  const printed = elements.filter((e) => e.type !== 'note' && e.type !== 'synopsis' && e.type !== 'section')
+  const printed: ScriptElement[] = []
+  let pending = false
+  for (const e of elements) {
+    pending ||= !!e.breakBefore
+    if (e.type === 'note' || e.type === 'synopsis' || e.type === 'section') continue
+    printed.push(pending && !e.breakBefore ? { ...e, breakBefore: true } : e)
+    pending = false
+  }
   const isSpeech = (e?: ScriptElement) => e?.type === 'dialogue' || e?.type === 'parenthetical'
   let i = 0
   while (i < printed.length) {
@@ -61,7 +68,7 @@ export function toFdx(elements: ScriptElement[], meta: FountainMeta = {}): strin
     '<FinalDraft DocumentType="Script" Template="No" Version="1">',
     '  <Content>', ...out, '  </Content>',
     '  <TitlePage>', '    <Content>',
-    ...line(meta.title), ...line(meta.author), ...line(meta.draft), ...line(meta.contact),
+    ...line(meta.title), ...(meta.author?.trim() ? [...line('von'), ...line(meta.author)] : []), ...line(meta.draft), ...line(meta.contact),
     '    </Content>', '  </TitlePage>',
     '</FinalDraft>', '',
   ].join('\n')
@@ -141,5 +148,12 @@ export function parseFdx(src: string): ParsedScript {
   const titleLines = tp
     ? kids(kids(tp, 'Content')[0] ?? tp, 'Paragraph').map((p) => kids(p, 'Text').map(inner).join('').trim()).filter(Boolean)
     : []
-  return { title: titleLines[0] ?? '', author: titleLines[1] ?? '', contact: '', draft: '', extra: [], elements }
+  // FDX kennt nur Zeilen ohne Bedeutung: Titel, dann „von“ oder „Written by“, dann der Name, der Rest ist Kontakt.
+  const by = titleLines.findIndex((l) => /^(?:von|by|(?:geschrieben|written|drehbuch|screenplay|buch|story)(?:\s+(?:von|by))?):?$/i.test(l))
+  const title = titleLines.slice(0, by > 0 ? by : 1).join('\n')
+  const author = by > 0 ? titleLines[by + 1] ?? '' : ''
+  const rest = titleLines.slice(by > 0 ? by + 2 : 1)
+  const draftAt = rest.findIndex((l) => /fassung|draft|revision/i.test(l))
+  const draft = draftAt >= 0 ? rest.splice(draftAt, 1)[0]! : ''
+  return { title, author, contact: rest.join('\n'), draft, extra: [], elements }
 }

@@ -12,6 +12,8 @@ export interface ParsedScript {
 }
 
 const TITLE_KEY = /^([\p{L}][\p{L} ]{0,30}):\s*(.*)$/u
+/** Nur diese Schlüssel eröffnen ein Titelblatt, sonst würde „Oskar: Hallo“ oder „FADE IN:“ verschluckt. */
+const TITLE_START = /^(?:title|titel|credit|authors?|autor(?:in|en)?|source|quelle|vorlage|draft(?: date)?|fassung|contact|kontakt|copyright|revision|notes|format):/i
 /** Überschriften, die Fountain ohne führenden Punkt erkennt */
 const NATIVE_HEADING = /^(?:INT|EXT|EST|INT\.?\/EXT|I\/E)(?:\.|\s)/i
 
@@ -85,7 +87,8 @@ export function serializeInline(runs: Run[]): string {
 
 const isUpper = (s: string) => /\p{L}/u.test(s) && s === s.toUpperCase()
 
-export function parseFountain(input: string): ParsedScript {
+/** `fragment`: Ausschnitt ohne Titelblatt, etwa aus der Zwischenablage */
+export function parseFountain(input: string, fragment = false): ParsedScript {
   let src = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const out: ParsedScript = { title: '', author: '', contact: '', draft: '', extra: [], elements: [] }
 
@@ -99,7 +102,7 @@ export function parseFountain(input: string): ParsedScript {
   let n = 0
 
   while (n < lines.length && !lines[n]!.trim()) n++
-  if (TITLE_KEY.test(lines[n] ?? '') && !looksLikeHeading(lines[n]!) && !/TO:$/.test(lines[n]!.trim())) {
+  if (!fragment && TITLE_START.test(lines[n] ?? '')) {
     let key = ''
     const pairs: [string, string[]][] = []
     while (n < lines.length && lines[n]!.trim()) {
@@ -152,7 +155,7 @@ export function parseFountain(input: string): ParsedScript {
     if (!line) { flushAction(); n++; continue }
     if (/^={3,}$/.test(line)) { flushAction(); pendingBreak = true; n++; continue }
     if (/^=(?!=)/.test(line)) { flushAction(); push('synopsis', line.slice(1).trim()); n++; continue }
-    if (/^#/.test(line)) { flushAction(); push('section', line.replace(/^#+\s*/, '')); n++; continue }
+    if (/^#/.test(line)) { flushAction(); push('section', line.replace(/^#\s*/, '')); n++; continue }
     if (/^!/.test(line)) { action.push(raw.replace('!', '')); n++; continue }
 
     const forcedHeading = /^\.(?!\.)[\p{L}\p{N}]/u.test(line)
@@ -185,7 +188,7 @@ export function parseFountain(input: string): ParsedScript {
         // Zwei Leerzeichen halten eine Leerzeile im Dialog offen.
         if (!l.trim()) { if (l.length >= 2) { speech.push(''); n++; continue } break }
         const t = l.trim()
-        if (/^\(.*\)$/.test(t)) { flushSpeech(); push('parenthetical', t) }
+        if (/^\(.*\)(?:\s*\uE000\d+\uE001)*$/.test(t)) { flushSpeech(); push('parenthetical', t) }
         else speech.push(t.replace(/^~\s*/, ''))
         n++
       }
@@ -219,7 +222,7 @@ export function toFountain(elements: ScriptElement[], meta: FountainMeta = {}): 
     const plain = textOf(e)
     let s = serializeInline(UPPERCASE.has(e.type) ? e.runs.map((r) => ({ ...r, text: r.text.toUpperCase() })) : e.runs)
     if (e.breakBefore) body.push('', '===')
-    const next = elements[idx + 1]
+    const next = elements.slice(idx + 1).find((x) => x.type !== 'note')
     switch (e.type) {
       case 'scene': {
         const forced = !NATIVE_HEADING.test(plain.trim())
@@ -244,9 +247,17 @@ export function toFountain(elements: ScriptElement[], meta: FountainMeta = {}): 
       case 'dialogue': body.push(s.split('\n').map((l) => l || '  ').join('\n')); break
       case 'transition': body.push('', /TO:$/.test(s) ? s : '> ' + s); break
       case 'centered': body.push('', `> ${s} <`); break
-      case 'section': body.push('', '# ' + s); break
+      case 'section': body.push('', (s.startsWith('#') ? '#' : '# ') + s); break
       case 'synopsis': body.push('', '= ' + s); break
-      case 'note': s = plain; body.push('', s.startsWith('/*') ? s : `[[${s}]]`); break
+      case 'note': {
+        const raw = plain.startsWith('/*') ? plain : `[[${plain}]]`
+        // Mitten im Dialogblock ans Zeilenende setzen, eine Leerzeile würde den Block beenden.
+        const before = elements.slice(0, idx).findLast((x) => x.type !== 'note')
+        const inside = before && ['character', 'parenthetical', 'dialogue'].includes(before.type) && (next?.type === 'dialogue' || next?.type === 'parenthetical')
+        if (inside) body[body.length - 1] += ' ' + raw
+        else body.push('', raw)
+        break
+      }
     }
   })
   const text = body.join('\n').replace(/^\n+/, '')

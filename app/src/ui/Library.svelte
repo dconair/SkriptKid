@@ -3,6 +3,7 @@
   import { importFile, newProject } from '../core/project'
   import { sampleProject } from '../core/sample'
   import type { FormatId, Lang, Project } from '../core/types'
+  import { onDestroy } from 'svelte'
   import { deleteProject, listProjects, saveProject } from '../state/db'
   import Icon from './Icon.svelte'
   import { reveal } from './motion'
@@ -14,7 +15,9 @@
   let format = $state<FormatId>('a4')
   let lang = $state<Lang>('de')
   let error = $state('')
-  let removed = $state.raw<Project | null>(null)
+  /** Ausgeblendet, aber noch gespeichert. Endgültig gelöscht wird erst, wenn der Hinweis geschlossen ist. */
+  let removed = $state.raw<Project[]>([])
+  let undoButton = $state<HTMLButtonElement>()
 
   const load = async () => { try { list = await listProjects() } catch { list = []; error = 'Die gespeicherten Skripte lassen sich nicht lesen.' } }
   void load()
@@ -26,6 +29,8 @@
     await saveProject(p)
     onopen(p)
   }
+  // Wer weiterarbeitet, bestätigt damit das Löschen.
+  onDestroy(() => void purge())
   async function open(e: Event) {
     const input = e.currentTarget as HTMLInputElement
     const file = input.files?.[0]
@@ -35,8 +40,9 @@
     if (file.size > 40e6) { error = 'Diese Datei ist größer als 40 MB.'; return }
     try { const p = importFile(file.name, await file.text()); await saveProject(p); onopen(p) } catch (x) { error = (x as Error).message }
   }
-  async function remove(p: Project) { await deleteProject(p.id); removed = p; await load() }
-  async function restore() { if (removed) await saveProject(removed); removed = null; await load() }
+  const visible = $derived(list?.filter((p) => !removed.includes(p)) ?? [])
+  function remove(p: Project) { removed = [...removed, p]; setTimeout(() => undoButton?.focus()) }
+  async function purge() { const gone = removed; removed = []; list = list?.filter((p) => !gone.includes(p)) ?? null; for (const p of gone) await deleteProject(p.id) }
   async function sample() { const p = sampleProject(); await saveProject(p); onopen(p) }
 </script>
 
@@ -67,15 +73,17 @@
 
   {#if list}
     <ul {@attach reveal({ children: 'li' })}>
-      {#each list as p (p.id)}
+      {#each visible as p (p.id)}
         <li><button class="open" onclick={() => onopen(p)}><b>{p.title}</b><span class="quiet">{p.sample ? 'Beispielskript' : date.format(p.updatedAt)}</span></button>
           <button class="icon" aria-label="{p.title} löschen" onclick={() => remove(p)}><Icon name="trash" size={20} /></button></li>
       {/each}
     </ul>
-    {#if !list.length && !creating}<p>Noch kein Skript. Leg ein neues an, öffne eine Fountain- oder Final-Draft-Datei, oder <button class="link" onclick={sample}>sieh dir das Beispiel an</button>.</p>
-    {:else if !list.some((p) => p.sample)}<p><button class="link" onclick={sample}>Beispielskript laden</button></p>{/if}
+    {#if !visible.length && !creating}<p>Noch kein Skript. Leg ein neues an, öffne eine Fountain- oder Final-Draft-Datei, oder <button class="link" onclick={sample}>sieh dir das Beispiel an</button>.</p>
+    {:else if !visible.some((p) => p.sample)}<p><button class="link" onclick={sample}>Beispielskript laden</button></p>{/if}
   {/if}
-  {#if removed}<p class="undo" role="status">„{removed.title}“ gelöscht. <button class="link" onclick={restore}>Rückgängig</button></p>{/if}
+  {#if removed.length}
+    <div class="toast" role="status">{removed.length === 1 ? `„${removed[0]!.title.slice(0, 28)}“ gelöscht` : `${removed.length} Skripte gelöscht`}<button bind:this={undoButton} onclick={() => (removed = [])}>Rückgängig</button><button class="icon" aria-label="Endgültig löschen und Hinweis schließen" onclick={purge}><Icon name="close" size={18} /></button></div>
+  {/if}
 </main>
 
 <style>

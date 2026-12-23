@@ -29,6 +29,10 @@
     void session.tick
     const { $from: a, $to: b } = session.editor.selection
     let from = a.index(0), to = Math.min(b.index(0) + 1, session.elements.length)
+    // Höchstens bis zur nächsten Überschrift: Eine Szene samt Bildern darf dabei nie verschwinden.
+    if (session.elements[from]?.type === 'scene') from++
+    const border = session.elements.findIndex((e, i) => i > from && e.type === 'scene')
+    if (border > 0) to = Math.min(to, border)
     // Dialog nie ohne seinen Namen überarbeiten
     while (from > 0 && ['dialogue', 'parenthetical'].includes(session.elements[from]?.type ?? '')) from--
     while (['dialogue', 'parenthetical'].includes(session.elements[to]?.type ?? '')) to++
@@ -79,18 +83,19 @@
     ondone()
   }
 
+  const mark = (els: ScriptElement[]) => JSON.stringify(els.map((e) => [e.id, e.type, textOf(e)]))
   async function rewrite(w: string) {
     if (!ai || !passage.length) return
     variants = null
     const from = session.elements.indexOf(passage[0]!), to = session.elements.indexOf(passage[passage.length - 1]!) + 1
-    const ids = passage.map((e) => e.id).join()
+    const ids = mark(passage)
     const r = await call((s) => ai!.run('rewrite', { ...context(), instruction: w, heading: session.scene?.title, elements: passage.map((e) => ({ type: e.type, text: textOf(e) })) }, s))
     if (r) variants = { from, to, ids, list: r.variants }
   }
   function take(i: number) {
     if (!variants) return
-    const now = session.elements.slice(variants.from, variants.to).filter((e) => textOf(e).trim()).map((e) => e.id).join()
-    if (now !== variants.ids) { error = 'Die Stelle wurde inzwischen geändert. Markiere sie neu.'; variants = null; return }
+    const now = session.elements.slice(variants.from, variants.to).filter((e) => textOf(e).trim())
+    if (mark(now) !== variants.ids) { error = 'Die Stelle wurde inzwischen geändert. Markiere sie neu.'; variants = null; return }
     const fresh = toElements(variants.list[i]!.elements)
     // Bilder folgen der überarbeiteten Stelle, soweit die Absätze einander entsprechen.
     session.elements.slice(variants.from, variants.to).forEach((old, k) => { if (fresh[k]?.type === old.type) fresh[k] = { ...fresh[k]!, id: old.id } })

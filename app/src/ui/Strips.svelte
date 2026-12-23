@@ -8,6 +8,7 @@
   let { session, onpick, onnew }: { session: Session; onpick: (s: SceneInfo) => void; onnew: () => void } = $props()
 
   let drag = $state<{ from: number; to: number; y: number } | null>(null)
+  let menu = $state(-1)
   let listEl: HTMLOListElement
   const scenes = $derived(session.info.scenes)
 
@@ -22,11 +23,14 @@
     const grip = e.currentTarget as HTMLElement
     grip.setPointerCapture(e.pointerId)
     const y0 = e.clientY
-    drag = { from, to: from, y: 0 }
+    // Lagen einmal messen: Der gezogene Streifen wandert mit und würde sich sonst selbst treffen.
+    const middles = ([...listEl.children] as HTMLElement[]).map((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 })
+    let moved = false
     const move = (ev: PointerEvent) => {
-      const rows = [...listEl.children] as HTMLElement[]
-      let to = rows.length
-      for (const [i, r] of rows.entries()) { const b = r.getBoundingClientRect(); if (ev.clientY < b.top + b.height / 2) { to = i; break } }
+      if (!moved && Math.abs(ev.clientY - y0) < 5) return
+      moved = true
+      const hit = middles.findIndex((m) => ev.clientY < m)
+      const to = hit < 0 ? middles.length : hit
       drag = { from, to, y: ev.clientY - y0 }
     }
     const end = (ok: boolean) => () => {
@@ -35,17 +39,20 @@
       const d = drag
       drag = null
       if (ok && d) session.moveScene(d.from, d.to)
+      // Nur angetippt: Knöpfe zeigen, damit es auch ohne Ziehen geht.
+      else if (ok && !moved) menu = menu === from ? -1 : from
     }
     grip.addEventListener('pointermove', move)
     grip.onpointerup = end(true)
     grip.onpointercancel = end(false)
   }
+  function shift(i: number, to: number) { session.moveScene(i, to); if (menu >= 0) menu = to > i ? i + 1 : i - 1 }
   function keys(e: KeyboardEvent, i: number) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
     e.preventDefault()
     const to = e.key === 'ArrowUp' ? i - 1 : i + 2
     if (to < 0 || to > scenes.length) return
-    session.moveScene(i, to)
+    shift(i, to)
     const next = e.key === 'ArrowUp' ? i - 1 : i + 1
     requestAnimationFrame(() => (listEl.children[next]?.querySelector('.strip') as HTMLElement | null)?.focus())
   }
@@ -61,7 +68,10 @@
           <span class="place"><b>{s.heading.location || 'Ohne Ort'}</b>{#if s.heading.sub}<b class="sub">{s.heading.sub}</b>{/if}<span>{where(s)}</span></span>
           <span class="len" aria-label="{formatEighths(s.eighths)} Seiten"><span class="eighths">{formatEighths(s.eighths)}</span></span>
         </button>
-        <button class="grip" tabindex="-1" aria-hidden="true" title="Ziehen zum Umsortieren" onpointerdown={(e) => start(e, i)}><Icon name="grip" size={18} /></button>
+        {#if menu === i}
+          <span class="shift"><button aria-label="Szene {s.number} nach oben" disabled={i === 0} onclick={() => shift(i, i - 1)}><Icon name="up" size={18} /></button><button aria-label="Szene {s.number} nach unten" disabled={i === scenes.length - 1} onclick={() => shift(i, i + 2)}><Icon name="down" size={18} /></button></span>
+        {/if}
+        <button class="grip" aria-label="Szene {s.number} verschieben" aria-expanded={menu === i} title="Ziehen oder antippen" onpointerdown={(e) => start(e, i)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); menu = menu === i ? -1 : i } }}><Icon name="grip" size={18} /></button>
       </li>
     {/each}
   </ol>
@@ -90,6 +100,10 @@
   .len { font-size: 18px; line-height: 1.2; font-weight: 500; }
   .grip { flex: none; width: 26px; display: grid; place-items: center; opacity: .35; cursor: grab; touch-action: none; }
   li:hover .grip, .grip:active { opacity: .85; }
+  .grip:focus-visible, .shift button:focus-visible { outline-color: #111; outline-offset: -3px; opacity: 1; }
+  .shift { display: flex; align-items: center; }
+  .shift button { width: 40px; height: 44px; display: grid; place-items: center; }
+  .shift button:hover:not(:disabled) { background: rgb(0 0 0 / .12); }
   .none { padding: 10px 6px; }
   .new { width: 100%; justify-content: flex-start; margin-top: 8px; }
   @media (pointer: coarse) { .grip { width: 40px; opacity: .6; } }

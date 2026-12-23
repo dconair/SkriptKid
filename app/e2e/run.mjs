@@ -100,7 +100,7 @@ await Promise.all([
     await page.waitForSelector('.ProseMirror .pagebreak')
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(200)
-    const bad = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const root = document.querySelector('.ProseMirror'), em = parseFloat(getComputedStyle(root).fontSize), top = root.getBoundingClientRect().top
       const out = []
       const breaks = [...root.querySelectorAll('.pagebreak')]
@@ -110,6 +110,9 @@ await Promise.all([
       gaps.forEach((g, i) => { const want = page + i * (page + 1.7); if (Math.abs(g - want) > 0.12) out.push(`Seite ${i + 1}: ${g.toFixed(2)} statt ${want.toFixed(2)}`) })
       return { out: out.slice(0, 5), pages: breaks.length + 1, height: page }
     })
+    // Unter Last braucht die Ansicht etwas, bis Schrift und Breite feststehen.
+    let bad = await measure()
+    for (let i = 0; i < 20 && bad.out.length; i++) { await page.waitForTimeout(150); bad = await measure() }
     same(bad.out, [], 'Seitenhöhen')
     ok(bad.pages > 10, 'zu wenige Seiten: ' + bad.pages)
     ok(Math.abs(bad.height - 841.89 / 12) < 0.1, 'Blatthöhe entspricht nicht A4: ' + bad.height)
@@ -132,10 +135,69 @@ await Promise.all([
     await page.focus('.strips .strip >> nth=2'); await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(200)
     same(await names(), [before[0], before[2], before[1], ...before.slice(3)], 'Tastatur')
     const grip = await page.locator('.grip').nth(0).boundingBox(), last = await page.locator('.strips li').nth(5).boundingBox()
-    await page.mouse.move(grip.x + 5, grip.y + 20); await page.mouse.down(); await page.mouse.move(grip.x + 5, last.y + last.height - 2, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(200)
+    await page.mouse.move(grip.x + 5, grip.y + 6); await page.mouse.down(); await page.mouse.move(grip.x + 5, last.y + last.height - 2, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(200)
     same((await names()).at(-1), before[0], 'Ziehen')
+    await page.locator('.grip').nth(1).click(); await page.click('[aria-label$="nach oben"]'); await page.waitForTimeout(150)
+    ok((await names())[0] !== before[2], 'Knöpfe verschieben nicht')
     await page.click('nav >> text=Storyboard')
     ok((await page.$$('.panel')).length === 16, 'Bilder bleiben an ihrer Szene')
+  }),
+  test('Ausschneiden nimmt das Storyboard mit, Kopieren nicht', async (page) => {
+    const ids = () => page.$$eval('.ProseMirror .el-scene', (e) => e.map((x) => [x.textContent.replace(/\s+/g, ' ').slice(0, 24), x.dataset.id]))
+    const before = await ids()
+    const box = (n) => page.locator('.ProseMirror .el-scene').nth(n)
+    await box(4).click(); await page.keyboard.press('Home'); await page.keyboard.down('Shift'); for (let i = 0; i < 40 && (await page.evaluate(() => !getSelection().toString().includes('trinken Tee.'))); i++) await page.keyboard.press('ArrowDown'); await page.keyboard.up('Shift')
+    await page.keyboard.press('Control+x'); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.press('Control+v'); await page.waitForTimeout(200)
+    const after = await ids()
+    same(after.filter((x) => x[0].startsWith('AUSSEN. DEICHSTRASSE')).map((x) => x[1]), [before[4][1]], 'Szene verliert ihre ID beim Ausschneiden')
+    await box(0).click(); await page.keyboard.press('Home'); await page.keyboard.press('Shift+ArrowDown'); await page.keyboard.press('Control+c'); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.press('Control+v'); await page.waitForTimeout(200)
+    same((await ids())[0][1], before[0][1], 'Original muss seine ID behalten')
+    const all = (await ids()).map((x) => x[1]); same(new Set(all).size, all.length, 'IDs doppelt')
+  }),
+  test('Zwischenablage: Doppelpunkte und Word', async (page) => {
+    await fresh(page)
+    const paste = (type, data) => page.evaluate(([t, d]) => { const dt = new DataTransfer(); dt.setData(t, d); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })) }, [type, data])
+    await paste('text/plain', 'Oskar: Wo warst du?\nTarek: Im Bus.')
+    ok((await lines(page)).some((l) => l[1].includes('Tarek: Im Bus.')), 'Text verschluckt')
+    await paste('text/html', '<p class=MsoNormal>Sie bleibt vor der Tür\nstehen, weil<br>\nes klopft.</p>')
+    ok((await lines(page)).some((l) => l[1].includes('vor der Tür stehen, weil\nes klopft.')), 'Word-Umbrüche: ' + JSON.stringify(await lines(page)))
+  }),
+  test('Tastatur: Escape und Tab verlassen den Editor', async (page) => {
+    const n = (await lines(page)).length
+    await page.click('.ProseMirror .el >> nth=1'); await page.keyboard.press('Escape'); await page.keyboard.press('Tab')
+    ok(await page.evaluate(() => !document.querySelector('.ProseMirror').contains(document.activeElement)), 'Fokus sitzt fest')
+    same((await lines(page)).length, n, 'Skript wurde verändert')
+  }),
+  test('Vorschläge drängen sich nicht auf', async (page) => {
+    await page.click('.title')
+    await page.setInputFiles('input[type=file]', { name: 'x.fountain', mimeType: 'text/plain', buffer: Buffer.from('INNEN. X – TAG\n\nMAX\nHallo.\n\nMAXIMILIAN\nJa.\n\n' + 'Zeile.\n\n'.repeat(40)) })
+    await page.waitForSelector('.pagebreak'); await page.click('.ProseMirror .el >> nth=-1'); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.press('Tab')
+    await page.keyboard.type('MA'); await page.waitForTimeout(80)
+    const [m, s] = [await page.locator('.menu').boundingBox(), await page.locator('.scroller').boundingBox()]
+    ok(m.y >= s.y && m.y + m.height <= s.y + s.height + 1, 'Menü liegt außerhalb')
+    await page.keyboard.type('X'); await page.keyboard.press('Enter'); await page.keyboard.type('Nein.')
+    same((await lines(page)).slice(-2), [['character', 'MAX'], ['dialogue', 'Nein.']], 'falsche Figur')
+  }),
+  test('Tablet: Reiter und Werkzeuge überdecken sich nicht', async (page) => {
+    for (const width of [760, 820, 834, 900, 1024]) {
+      await page.setViewportSize({ width, height: 1112 })
+      const free = () => [...document.querySelectorAll('.top nav button')].every((x) => { const r = x.getBoundingClientRect(); return [r.left + 3, r.right - 3].every((px) => document.elementFromPoint(px, r.top + r.height / 2) === x) })
+      await page.waitForFunction(free, null, { timeout: 3000 }).catch(() => { throw new Error(`Reiter verdeckt bei ${width}`) })
+    }
+  }, { hasTouch: true }),
+  test('Löschen lässt sich zurücknehmen', async (page) => {
+    await page.click('.title'); await page.click('[aria-label="Linie 9 löschen"]'); await page.waitForSelector('.toast')
+    await page.click('text=Rückgängig'); await page.waitForSelector('text=Linie 9')
+    await page.click('[aria-label="Linie 9 löschen"]'); await page.click('[aria-label^="Endgültig"]'); await page.waitForTimeout(150)
+    await page.reload(); await page.waitForSelector('main')
+    ok(!(await page.textContent('main')).includes('Linie 9'), 'nicht gelöscht')
+  }),
+  test('Speichern verliert nichts, wenn weitergetippt wird', async (page) => {
+    await page.evaluate(() => { const put = IDBObjectStore.prototype.put; window.__slow = true; IDBObjectStore.prototype.put = function (...a) { const r = put.apply(this, a); if (this.name === 'projects') { const until = performance.now() + 120; const spin = () => { if (performance.now() < until) this.get('x').onsuccess = spin }; spin() } return r } })
+    await page.click('.ProseMirror .el >> nth=1'); await page.keyboard.press('End')
+    await page.keyboard.type(' Eins.'); await page.waitForTimeout(540); await page.keyboard.type(' Zwei.'); await page.waitForTimeout(1500)
+    await page.reload(); await page.waitForSelector('.ProseMirror')
+    ok((await lines(page))[1][1].includes('Eins. Zwei.'), 'letzte Eingabe fehlt: ' + (await lines(page))[1][1].slice(-40))
   }),
   test('Speichern übersteht das Neuladen', async (page) => {
     await page.click('.ProseMirror .el >> nth=1'); await page.keyboard.press('End'); await page.keyboard.type(' Regen.')
@@ -154,6 +216,27 @@ await Promise.all([
       ok(check(buf), label + ' hat falschen Inhalt')
     }
   }),
+  test('Späte Antwort überschreibt nichts', async (page) => {
+    await page.evaluate(() => { window.__delay = 1500 })
+    await page.click('nav >> text=Storyboard'); await page.click('text=Mit Claude neu auflösen >> nth=0')
+    await page.click('.title'); await page.click('text=Linie 9'); await page.waitForSelector('.ProseMirror')
+    await page.click('.ProseMirror .el >> nth=1'); await page.keyboard.type('NEUERSATZ'); await page.waitForTimeout(2200)
+    await page.reload(); await page.waitForSelector('.ProseMirror')
+    ok((await lines(page))[1][1].includes('NEUERSATZ'), 'Text überschrieben')
+  }, {}, mockClaude),
+  test('Rückgängig nach dem Löschen behält neue Striche', async (page) => {
+    const draw = async () => { const b = await page.locator('.pad').boundingBox(); await page.mouse.move(b.x + 100, b.y + 100); await page.mouse.down(); await page.mouse.move(b.x + 260, b.y + 180, { steps: 5 }); await page.mouse.up() }
+    await page.click('nav >> text=Storyboard'); await page.click('.panel >> nth=1'); await page.click('dialog >> text=Löschen'); await page.waitForSelector('.toast')
+    await page.click('.panel >> nth=0'); await draw(); await page.keyboard.press('Escape'); await page.click('.toast >> text=Rückgängig')
+    ok((await page.$$('section[data-scene] >> nth=0 >> .panel')).length === 5, 'Bild fehlt')
+    ok((await page.$eval('.panel svg > path:last-child', (x) => x.getAttribute('stroke-width'))) === '3', 'Strich verloren')
+  }),
+  test('Fällt die Stimme aus, läuft das Animatic dort weiter', async (page) => {
+    await page.evaluate(() => { window.__failAt = 1 })
+    await page.click('nav >> text=Storyboard'); await page.click('[aria-label="Szene 2 abspielen"]')
+    await page.waitForSelector('text=läuft stumm weiter', { timeout: 20000 }); await page.waitForTimeout(150)
+    ok(!(await page.textContent('.sub')).includes('Der sitzt da'), 'springt zurück: ' + (await page.textContent('.sub')))
+  }, {}, mockClaude),
   test('Zeichnen auf dem Bild', async (page) => {
     await page.click('nav >> text=Storyboard'); await page.click('.panel >> nth=0')
     const b = await page.locator('.pad').boundingBox()
@@ -224,11 +307,11 @@ function mockClaude() {
   }
   const rewrite = { variants: ['Zwei Minuten.', 'Gleich.'].map((text, i) => ({ note: 'Ansatz ' + i, elements: [{ type: 'character', text: 'OSKAR' }, { type: 'parenthetical', text: '(zur Thermoskanne)' }, { type: 'dialogue', text }] })) }
   const sample = async () => {}
-  sample.json = async (input) => { window.__calls.push(input); await new Promise((r) => setTimeout(r, 60)); return input.includes('Überarbeite die Stelle') ? rewrite : scene }
+  sample.json = async (input) => { window.__calls.push(input); await new Promise((r) => setTimeout(r, window.__delay ?? 60)); return input.includes('Überarbeite die Stelle') ? rewrite : scene }
   let handler = () => {}
   const tts = {
     stop: async () => {}, onLine: (h) => { handler = h; return () => {} },
-    speak: async (list) => { for (const [line, l] of list.entries()) { window.__spoken.push(l); handler({ line }); await new Promise((r) => setTimeout(r, 120)) } },
+    speak: async (list) => { for (const [line, l] of list.entries()) { if (window.__failAt === window.__spoken.length) { window.__failAt = -1; throw { code: 'rate_limited' } } window.__spoken.push(l); handler({ line }); await new Promise((r) => setTimeout(r, 120)) } },
   }
   window.claude = { use: async (n) => ({ sample, tts })[n] ?? null }
 }

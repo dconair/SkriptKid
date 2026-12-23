@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
+  import { cueNames } from '../core/character'
   import { textOf } from '../core/types'
   import { shotSvg } from '../core/sketch'
   import { AiError, type AiProvider } from '../platform/ai'
@@ -10,6 +12,7 @@
   const shots = $derived(scene ? (session.shots[scene.id] ?? []) : [])
   let busy = $state<AbortController | null>(null)
   let error = $state('')
+  onDestroy(() => busy?.abort())
 
   function set(key: 'props' | 'extras' | 'silent', v: string[]) {
     if (!scene) return
@@ -18,18 +21,20 @@
   }
   const cues = (name: string) => {
     if (!scene) return 0
-    return session.elements.slice(scene.from, scene.to).filter((e) => e.type === 'character' && textOf(e).toUpperCase().includes(name)).length
+    return session.elements.slice(scene.from, scene.to).filter((e) => e.type === 'character' && cueNames(textOf(e)).includes(name)).length
   }
 
   async function detect() {
     if (!ai || !scene) return
     const id = scene.id
-    busy = new AbortController(); error = ''
+    const ctl = new AbortController()
+    busy = ctl; error = ''
     try {
       const r = await ai.run('needs', {
         lang: session.lang, instruction: '', heading: scene.title, characters: session.info.cast.map((c) => c.name),
         elements: session.elements.slice(scene.from + 1, scene.to).map((e) => ({ type: e.type, text: textOf(e) })),
-      }, busy.signal)
+      }, ctl.signal)
+      if (ctl.signal.aborted) return
       const m = session.meta(id)
       const merge = (a: string[], b: string[]) => [...a, ...b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))]
       m.props = merge(m.props, r.props)

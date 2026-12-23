@@ -22,7 +22,7 @@
 
   const f = $derived(FORMATS[session.format])
   const em = $derived(f.pageW / 12)
-  const size = $derived(compact ? 16 : Math.min(17, Math.max(10, (width - 40) / em)))
+  const size = $derived(compact ? 16 : Math.min(17, Math.max(10, (width - (width < 720 ? 14 : 40)) / em)))
   const end = $derived(`${f.rows - session.layout.lastRow + (f.pageH - f.top - f.rows * 12) / 12}em`)
   const extra = $derived<ElementType[]>(['centered', 'note', ...(session.type === 'synopsis' || session.type === 'section' ? [session.type] : [])])
   const mod = isApple ? '⌘' : 'Strg+'
@@ -31,8 +31,9 @@
   $effect(() => {
     void session.tick
     if (!focused || session.pickerOpen) { list = []; return }
-    list = dismissed === session.elementIndex ? [] : suggest(session.editor, session.lang)
-    pick = 0
+    const found = suggest(session.editor, session.lang)
+    list = dismissed === session.elementIndex ? [] : found.items
+    pick = found.exact ? -1 : 0
     requestAnimationFrame(place)
   })
   $effect(() => { if (dismissed !== session.elementIndex) dismissed = -1 })
@@ -42,7 +43,10 @@
     if (!v || compact || (!list.length && !session.pickerOpen)) { spot = null; return }
     const at = v.coordsAtPos(list[0]?.from ?? v.state.selection.from)
     const box = scroller.getBoundingClientRect()
-    spot = { left: Math.min(at.left - box.left, box.width - 260), top: at.bottom - box.top + scroller.scrollTop + 6 }
+    // Unten kein Platz? Dann nach oben öffnen, sonst bestätigt Enter etwas Unsichtbares.
+    const height = (session.pickerOpen ? SHORTCUTS.length : list.length) * 32 + 8
+    const below = at.bottom + 6 + height <= box.bottom
+    spot = { left: Math.min(at.left - box.left, box.width - 260), top: (below ? at.bottom + 6 : at.top - height - 6) - box.top + scroller.scrollTop }
   }
 
   function accept(s: Suggestion) {
@@ -56,7 +60,7 @@
     const view = new EditorView(mount, {
       state: session.editor,
       dispatchTransaction: session.dispatch,
-      attributes: { spellcheck: 'true', autocapitalize: 'sentences', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Drehbuch', lang: session.lang },
+      attributes: { spellcheck: 'true', autocapitalize: 'sentences', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Drehbuch', 'aria-describedby': 'editor-hinweis', lang: session.lang },
       handleKeyDown(_v, e) {
         if (session.pickerOpen) {
           const n = SHORTCUTS.length
@@ -66,15 +70,19 @@
           session.pickerOpen = false
           return false
         }
-        if (!list.length) return false
+        if (!list.length) {
+          if (e.key === 'Escape') session.leaving = true
+          else if (e.key !== 'Tab' && e.key !== 'Shift') session.leaving = false
+          return false
+        }
         if (e.key === 'ArrowDown') { pick = (pick + 1) % list.length; return true }
-        if (e.key === 'ArrowUp') { pick = (pick + list.length - 1) % list.length; return true }
-        if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) { accept(list[pick]!); return true }
+        if (e.key === 'ArrowUp') { pick = (Math.max(pick, 0) + list.length - 1) % list.length; return true }
+        if (pick >= 0 && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) { accept(list[pick]!); return true }
         if (e.key === 'Escape') { dismissed = session.elementIndex; list = []; return true }
         return false
       },
       handleDOMEvents: {
-        focus: () => { focused = true; return false },
+        focus: () => { focused = true; session.leaving = false; return false },
         blur: () => { focused = false; setTimeout(() => { if (!focused) { list = []; session.pickerOpen = false } }, 150); return false },
       },
     })
@@ -85,21 +93,28 @@
     return () => { ro.disconnect(); if (session.view === view) session.view = null; view.destroy() }
   })
   $effect(() => { if (session.pickerOpen) { pick = 1; requestAnimationFrame(place) } })
+  $effect(() => {
+    const dom = session.view?.dom
+    if (!dom) return
+    if (spot && pick >= 0) { dom.setAttribute('aria-controls', 'vorschlaege'); dom.setAttribute('aria-activedescendant', `vorschlag-${pick}`) }
+    else { dom.removeAttribute('aria-controls'); dom.removeAttribute('aria-activedescendant') }
+  })
 </script>
 
 <div class="script">
+  <p class="sr" id="editor-hinweis">Tab wechselt das Element. Mit Escape und danach Tab verlässt du den Text.</p>
   <div class="scroller" bind:this={scroller}>
     <div class="sheet {compact ? 'flow' : 'paged'}" bind:this={mount}
       style:font-size="{size}px" style:--page-w="{em}em" style:--page-left="{f.left / 12}em" style:--page-top="{f.top / 12}em" style:--page-end={end}></div>
     {#if spot && (list.length || session.pickerOpen)}
-      <ul class="menu" style:left="{spot.left}px" style:top="{spot.top}px" role="listbox" aria-label={session.pickerOpen ? 'Element wählen' : 'Vorschläge'}>
+      <ul class="menu" id="vorschlaege" style:left="{spot.left}px" style:top="{spot.top}px" role="listbox" aria-label={session.pickerOpen ? 'Element wählen' : 'Vorschläge'}>
         {#if session.pickerOpen}
           {#each SHORTCUTS as t, i (t)}
-            <li role="option" aria-selected={i === pick}><button tabindex="-1" onpointerdown={(e) => { e.preventDefault(); choose(t) }}>{LABELS[t]}<kbd>{mod}{i + 1}</kbd></button></li>
+            <li role="option" id="vorschlag-{i}" aria-selected={i === pick}><button tabindex="-1" onpointerdown={(e) => { e.preventDefault(); choose(t) }}>{LABELS[t]}<kbd>{mod}{i + 1}</kbd></button></li>
           {/each}
         {:else}
           {#each list as s, i (s.label)}
-            <li role="option" aria-selected={i === pick}><button tabindex="-1" onpointerdown={(e) => { e.preventDefault(); accept(s) }}>{s.label}</button></li>
+            <li role="option" id="vorschlag-{i}" aria-selected={i === pick}><button tabindex="-1" onpointerdown={(e) => { e.preventDefault(); accept(s) }}>{s.label}</button></li>
           {/each}
         {/if}
       </ul>
