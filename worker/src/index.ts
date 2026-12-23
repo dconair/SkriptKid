@@ -6,7 +6,8 @@ import { AI_SCHEMAS, AI_SYSTEM, AI_TASKS, aiPrompt, LIMITS, readRequest, readRes
  * Kein offener Proxy: Prompt, Modell und Antwortformat legt der Server fest.
  * Skripttexte werden weder gespeichert noch protokolliert.
  */
-const HEARTBEAT_MS = 10_000
+/** Erst beim Schreiben merkt die Laufzeit, dass die App weg ist. Kurz halten, sonst schreibt Claude ungelesen weiter. */
+const HEARTBEAT_MS = 2_000
 const MAX_BODY = LIMITS.total * 4
 
 export default {

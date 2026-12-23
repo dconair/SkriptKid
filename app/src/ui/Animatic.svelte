@@ -155,7 +155,8 @@
     </div>
     <div class="controls">
       <button class="icon" aria-label="Voriges Bild" onclick={() => jump(index - 1)}><Icon name="left" /></button>
-      <button class="icon play" aria-label={playing ? 'Anhalten' : 'Abspielen'} onclick={() => (playing ? stop() : play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)))}><Icon name={playing ? 'stop' : 'play'} /></button>
+      <!-- svelte-ignore a11y_autofocus -->
+      <button class="icon play" autofocus aria-label={playing ? 'Anhalten' : 'Abspielen'} onclick={() => (playing ? stop() : play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)))}><Icon name={playing ? 'stop' : 'play'} /></button>
       <button class="icon" aria-label="Nächstes Bild" onclick={() => jump(index + 1)}><Icon name="right" /></button>
       <span class="time">{clock(pos)} / {clock(line.seconds)}</span>
       {#if speech}

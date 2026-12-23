@@ -82,16 +82,17 @@ function breakDom(layout: Layout, i: number, options: ViewOptions, indent: numbe
   el.style.setProperty('--fill', `${b.rowsLeft + bottom}em`)
   el.style.setProperty('--head', `${top + (b.contd !== null ? 1 : 0)}em`)
   el.style.setProperty('--indent', `${indent}`)
-  const part = (cls: string, text: string, style?: string) => {
+  const part = (cls: string, text: string, top?: string) => {
     const s = document.createElement('span')
     s.className = cls
     s.textContent = text
-    if (style) s.setAttribute('style', style)
+    // Über CSSOM statt style-Attribut, das die Content-Security-Policy der nativen App sperrt.
+    if (top) s.style.top = top
     el.append(s)
   }
   if (b.more) part('pb-more', moreText(options.lang))
   part('pb-gap', '')
-  part('pb-number', `${b.page}.`, `top:calc(${b.rowsLeft + bottom}em + var(--gap) + ${f.numberTop / 12}em)`)
+  part('pb-number', `${b.page}.`, `calc(${b.rowsLeft + bottom}em + var(--gap) + ${f.numberTop / 12}em)`)
   if (b.contd !== null) part('pb-contd', contdText(cueName(b.contd), options.lang))
   return el
 }
