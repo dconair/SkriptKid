@@ -1,0 +1,81 @@
+/* Schriftdateien liegen unverändert in public/fonts, samt OFL-Lizenztext. */
+@font-face { font-family: 'Ronzino'; src: url('/fonts/ronzino/Ronzino-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Ronzino'; src: url('/fonts/ronzino/Ronzino-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Ronzino'; src: url('/fonts/ronzino/Ronzino-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Courier Prime'; src: url('/fonts/courier-prime/CourierPrime-Regular.ttf') format('truetype'); font-weight: 400; font-display: block; }
+@font-face { font-family: 'Courier Prime'; src: url('/fonts/courier-prime/CourierPrime-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'Courier Prime'; src: url('/fonts/courier-prime/CourierPrime-Italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Courier Prime'; src: url('/fonts/courier-prime/CourierPrime-BoldItalic.ttf') format('truetype'); font-weight: 700; font-style: italic; font-display: block; }
+
+/*
+ * Umgebung neutralgrau wie eine Graukarte, damit Storyboard und Streifen farbecht wirken.
+ * Farbe trägt nur Information: vier Streifenfarben und Rotstift für die aktive Stelle.
+ */
+:root {
+  color-scheme: light dark;
+  --desk: light-dark(#c6c7c5, #1b1b1b);
+  --panel: light-dark(#d9dad8, #292929);
+  --raised: light-dark(#ecedeb, #373737);
+  --paper: light-dark(#ffffff, #2f2f2f);
+  --ink: light-dark(#111111, #ededeb);
+  --muted: light-dark(#4b4b4a, #b6b6b4);
+  --rule: light-dark(rgb(0 0 0 / .16), rgb(255 255 255 / .16));
+  --field: light-dark(#ffffff, #1f1f1f);
+  --red: light-dark(#bd2a17, #ff7660);
+  --innen-tag: #ffffff;
+  --aussen-tag: #f4d03c;
+  --innen-nacht: #93b8e6;
+  --aussen-nacht: #7dbb91;
+  --card-ink: #111111;
+  --ease: cubic-bezier(.22, .8, .26, 1);
+  --kb: 0px;
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--desk); color: var(--ink); font: 400 15px/1.4 'Ronzino', system-ui, sans-serif; font-feature-settings: 'tnum'; -webkit-text-size-adjust: 100%; overflow: hidden; overscroll-behavior: none; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2, h3 { font-weight: 700; line-height: 1.12; text-wrap: balance; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: .4; }
+:focus-visible { outline: 2.5px solid var(--red); outline-offset: 2px; }
+svg { display: block; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 14px; background: var(--raised); font-weight: 500; white-space: nowrap; border-radius: 3px; }
+.btn:hover:not(:disabled) { background: light-dark(#ffffff, #444444); }
+.btn.main { background: var(--ink); color: light-dark(#ffffff, #111111); }
+.btn.main:hover:not(:disabled) { background: light-dark(#383838, #ffffff); }
+.btn.bare { background: none; padding: 0 8px; }
+.btn.bare:hover:not(:disabled) { background: var(--raised); }
+.icon { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 3px; flex: none; }
+.icon:hover:not(:disabled) { background: var(--raised); }
+.icon[aria-pressed='true'] { background: var(--ink); color: light-dark(#fff, #111); }
+
+input:where(:not([type='range'], [type='checkbox'], [type='file'], [type='color'])), textarea, select { width: 100%; min-height: 40px; padding: 8px 10px; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; }
+textarea { line-height: 1.45; resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+label { display: block; }
+.label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.quiet { color: var(--muted); font-size: 13px; }
+.error { color: var(--red); font-weight: 500; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.eighths { font-feature-settings: 'frac', 'tnum' 0; }
+
+dialog { color: inherit; border: 0; padding: 0; background: var(--panel); max-width: none; max-height: none; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+.dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow: auto; padding: 22px; margin: auto; }
+.dialog header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.dialog h2 { font-size: 24px; padding-top: 6px; }
+
+@media (pointer: coarse) {
+  .btn, .icon, input:where(:not([type='range'], [type='checkbox'], [type='file'])), select { min-height: 44px; }
+  .icon { width: 44px; height: 44px; }
+  input, textarea, select { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

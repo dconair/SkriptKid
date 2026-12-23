@@ -69,7 +69,12 @@ export interface Shot {
   image?: string
 }
 
-export interface CastEntry { voice?: string; note?: string }
+export interface CastEntry {
+  voice?: string
+  /** Aussehen im Storyboard; ohne Angabe aus dem Namen abgeleitet */
+  hair?: 'kurz' | 'lang' | 'dutt' | 'locken' | 'kranz' | 'muetze' | 'bart'
+  tone?: 0 | 1 | 2 | 3
+}
 
 export interface SceneMeta {
   props: string[]

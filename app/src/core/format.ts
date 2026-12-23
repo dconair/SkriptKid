@@ -26,7 +26,7 @@ export interface FormatSpec {
   top: number
   /** Oberkante der Zeile mit der Seitenzahl */
   numberTop: number
-  /** Szenennummern: Außenkante links und rechts (Punkt) */
+  /** Szenennummern stehen außerhalb des Satzspiegels: links rechtsbündig bis hier, rechts ab hier (Punkt) */
   numberLeft: number
   numberRight: number
   /** Textzeilen pro Seite */
@@ -67,13 +67,13 @@ const BLOCKS: Record<ElementType, BlockSpec> = {
 export const FORMATS: Record<FormatId, FormatSpec> = {
   letter: {
     id: 'letter', label: 'US Letter', detail: '8,5 × 11 Zoll, internationaler Standard',
-    pageW: 612, pageH: 792, left: 108, top: 72, numberTop: 36, numberLeft: 54, numberRight: 531,
+    pageW: 612, pageH: 792, left: 108, top: 72, numberTop: 36, numberLeft: 90, numberRight: 550.8,
     rows: ROWS, cols: COLS, blocks: BLOCKS,
   },
   // Ränder nach deutscher Praxis (Lazi-Akademie links 3,8 cm, Beitinger oben 3,1 cm).
   a4: {
     id: 'a4', label: 'DIN A4', detail: '210 × 297 mm, deutsche Praxis',
-    pageW: 595.28, pageH: 841.89, left: 108, top: 3.1 * CM, numberTop: 2.1 * CM, numberLeft: 54, numberRight: 531 - 612 + 595.28,
+    pageW: 595.28, pageH: 841.89, left: 108, top: 3.1 * CM, numberTop: 2.1 * CM, numberLeft: 90, numberRight: 550.8,
     rows: ROWS, cols: COLS, blocks: BLOCKS,
   },
 }

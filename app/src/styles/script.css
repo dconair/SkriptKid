@@ -1,0 +1,56 @@
+/* Drehbuchpapier. 1em = 12 pt, 1ch = 1 Zeichen des Rasters (0,1 Zoll). */
+.sheet { --gap: 1.7em; }
+.ProseMirror { position: relative; outline: 0; white-space: pre-wrap; overflow-wrap: break-word; font-family: 'Courier Prime', 'Courier New', monospace; font-variant-ligatures: none; font-feature-settings: normal; hyphens: manual; caret-color: var(--red); color: var(--ink); tab-size: 4; }
+.ProseMirror ::selection { background: light-dark(#c9c9c7, #5d5d5c); }
+.el { margin: 0; }
+.el-scene, .el-character, .el-transition, .el-shot { text-transform: uppercase; }
+.el-scene { font-weight: 700; }
+.el-transition { text-align: right; }
+.el-centered { text-align: center; }
+
+/* Seitenansicht: exakt wie im PDF */
+.paged .ProseMirror { line-height: 1; background: var(--paper); width: var(--page-w); padding: var(--page-top) 0 var(--page-end) var(--page-left); }
+.paged .el { width: calc(60ch + .5px); margin-top: 1em; position: relative; }
+.paged .el-scene { margin-top: 2em; }
+.paged .el-character { width: calc(37ch + .5px); margin-left: 20ch; }
+.paged .el-parenthetical { width: calc(25ch + .5px); margin-left: 15ch; margin-top: 0; }
+.paged .el-dialogue { width: calc(35ch + .5px); margin-left: 10ch; margin-top: 0; }
+.paged .el.page-top { margin-top: 0; }
+.paged .el-scene[data-number]::before, .paged .el-scene[data-number]::after { content: attr(data-number); position: absolute; top: 0; font-weight: 700; }
+.paged .el-scene[data-number]::before { right: calc(100% + 2.5ch); }
+.paged .el-scene[data-number]::after { left: calc(100% + 1.5ch); }
+
+.pagebreak { display: block; user-select: none; pointer-events: none; text-transform: none; font-weight: 400; font-style: normal; text-align: left; }
+.paged .pagebreak { position: relative; height: calc(var(--fill) + var(--gap) + var(--head)); width: var(--page-w); margin-left: calc(-1 * var(--page-left) - var(--indent, 0) * 1ch); }
+.pb-gap { position: absolute; left: 0; right: 0; top: var(--fill); height: var(--gap); background: var(--desk); }
+.pb-more, .pb-contd { position: absolute; left: calc(var(--page-left) + 20ch); }
+.pb-more { top: 0; }
+.pb-contd { bottom: 0; }
+.pb-number { position: absolute; right: calc(var(--page-w) - var(--page-left) - 60ch); }
+
+/* Fließansicht fürs Telefon: gleiche Struktur, bequeme Zeilen */
+.flow .ProseMirror { line-height: 1.32; background: var(--paper); min-height: 100%; padding: 22px 18px 45vh; }
+.flow .el { margin-top: .95em; }
+.flow .el-scene { margin-top: 1.9em; }
+.flow .el:first-child { margin-top: 0; }
+.flow .el-character { padding-left: 9ch; }
+.flow .el-parenthetical { padding: 0 3ch 0 5ch; margin-top: 0; }
+.flow .el-dialogue { padding: 0 2.5ch; margin-top: 0; }
+.flow .el-scene[data-number]::before { content: attr(data-number) '  '; }
+.pagebreak.flow { margin: 1.3em -18px 0; padding: 0 18px; font: 500 13px/1 'Ronzino', sans-serif; color: var(--muted); text-align: right; border-bottom: 1px solid var(--rule); padding-bottom: 7px; }
+
+/* Nicht druckbare Elemente bleiben lesbar, gehören aber sichtbar nicht zum Skript. */
+.el-note, .el-synopsis, .el-section { font-family: 'Ronzino', sans-serif; font-size: .87em; line-height: 1.35; padding: .5em .75em; background: light-dark(#ecedeb, #3d3d3d); }
+.el-section { font-weight: 700; }
+
+.el.empty::before { content: attr(data-hint); color: light-dark(#6a6a69, #a2a2a0); pointer-events: none; float: left; height: 0; text-transform: none; font-weight: 400; }
+.el-scene.empty::before { content: 'INNEN. ORT – TAG'; }
+.el-character.empty::before { content: 'Figur'; }
+.el-dialogue.empty::before { content: 'Dialog'; }
+.el-transition.empty::before { content: 'Übergang'; float: right; }
+.el-shot.empty::before { content: 'Einstellung'; }
+.el-action.empty:only-child::before { content: 'Handlung'; }
+
+/* Eingesetzte Zeilen: maskiertes Aufdecken von links, wie überall in der App */
+.el.fresh { animation: reveal .7s var(--ease) calc(min(var(--n), 24) * 55ms) both; }
+@keyframes reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -8ch 0 -8ch); } }

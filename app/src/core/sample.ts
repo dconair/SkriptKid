@@ -131,7 +131,8 @@ export function sampleProject(): Project {
   const parsed = parseFountain(TEXT)
   const project: Project = {
     id: 'beispiel-linie-9', title: parsed.title, author: parsed.author, contact: '', draft: parsed.draft,
-    lang: 'de', format: 'a4', sceneNumbers: true, elements: parsed.elements, shots: {}, scenes: {}, cast: {},
+    lang: 'de', format: 'a4', sceneNumbers: true, elements: parsed.elements, shots: {}, scenes: {},
+    cast: { OSKAR: { hair: 'kranz', tone: 2 }, JUNA: { hair: 'dutt', tone: 1 }, TAREK: { hair: 'bart', tone: 3 } },
     sample: true, updatedAt: Date.now(),
   }
   const ranges = sceneRanges(project.elements)
