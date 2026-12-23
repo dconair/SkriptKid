@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "Stimmen für das Animatic",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["tts:default"]
+}

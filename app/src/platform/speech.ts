@@ -89,26 +89,41 @@ function nativeSpeech(): SpeechProvider {
   let run = 0
   const list = async (lang: Lang): Promise<VoiceOption[]> => {
     const r = await invoke<{ voices?: { id: string; name: string; language: string }[] }>('plugin:tts|get_voices', { payload: { language: lang } }).catch(() => ({ voices: [] }))
-    return (r.voices ?? []).filter((v) => v.language.toLowerCase().startsWith(lang)).map((v) => ({ id: v.id, label: v.name }))
+    return (r.voices ?? []).map((v) => ({ id: v.id, label: v.name }))
   }
-  const speaking = async () => (await invoke<{ speaking?: boolean }>('plugin:tts|is_speaking').catch(() => ({ speaking: false }))).speaking === true
   return {
-    note: 'Stimmen dieses Geräts, kostenlos und offline.',
+    note: 'Stimmen dieses Geräts, kostenlos und offline. Nur zum Anhören, nicht für Veröffentlichungen.',
     voices: list,
     async speak(lines, lang, onLine, onDone) {
       const mine = ++run
-      const voices = await list(lang)
-      for (const [i, l] of lines.entries()) {
-        await wait(l.gapMs)
-        if (mine !== run) throw new Interrupted()
-        onLine(i)
-        await invoke('plugin:tts|speak', { payload: { text: l.text, language: lang === 'de' ? 'de-DE' : 'en-US', voiceId: l.voice ?? autoVoice(l.speaker, voices), rate: 1, pitch: 0.85 + (hash('p' + l.speaker) % 4) * 0.1, volume: 1, queueMode: 'flush' } })
-        // Das Plugin meldet das Ende nur als Status.
-        await wait(250)
-        while (mine === run && (await speaking())) await wait(80)
-        if (mine !== run) throw new Interrupted()
-        onDone(i)
-      }
+      const { addPluginListener } = await import('@tauri-apps/api/core')
+      const waiting = new Map<string, (how: 'finish' | 'cancel' | 'error') => void>()
+      const early = new Map<string, 'finish' | 'cancel' | 'error'>()
+      let begin = () => {}
+      const offs = await Promise.all([
+        addPluginListener('tts', 'speech:start', () => begin()),
+        ...(['finish', 'cancel', 'error'] as const).map((how) => addPluginListener('tts', `speech:${how}`, (e: { id?: string }) => {
+          if (!e.id) return
+          const done = waiting.get(e.id)
+          if (done) done(how)
+          else early.set(e.id, how)
+        })),
+      ])
+      try {
+        const voices = await list(lang)
+        for (const [i, l] of lines.entries()) {
+          await wait(l.gapMs)
+          if (mine !== run) throw new Interrupted()
+          begin = () => { begin = () => {}; onLine(i) }
+          const { utteranceId: id } = await invoke<{ utteranceId?: string }>('plugin:tts|speak', {
+            payload: { text: l.text, language: lang === 'de' ? 'de-DE' : 'en-US', voiceId: l.voice ?? autoVoice(l.speaker, voices), rate: 1, pitch: l.voice ? 1 : 0.85 + (hash('p' + l.speaker) % 4) * 0.1, volume: 1, queueMode: 'flush' },
+          })
+          const how = id ? early.get(id) ?? (await new Promise<'finish' | 'cancel' | 'error'>((r) => waiting.set(id, r))) : 'error'
+          if (mine !== run || how === 'cancel') throw new Interrupted()
+          if (how === 'error') throw new Error('Die Stimme konnte nicht abgespielt werden.')
+          onDone(i)
+        }
+      } finally { offs.forEach((o) => void o.unregister()) }
     },
     stop: () => { run++; invoke('plugin:tts|stop').catch(() => {}) },
   }

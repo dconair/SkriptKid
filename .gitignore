@@ -10,7 +10,7 @@ dist/
 test-results/
 playwright-report/
 app/src-tauri/target/
-app/src-tauri/gen/schemas/
+app/src-tauri/gen/
 *.keystore
 *.jks
 *.p8

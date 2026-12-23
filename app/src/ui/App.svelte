@@ -5,6 +5,7 @@
   import { el, type Project } from '../core/types'
   import { findAi, type AiProvider } from '../platform/ai'
   import { findSpeech, type SpeechProvider } from '../platform/speech'
+  import { isPreview } from '../platform/host'
   import { getSetting, listProjects, saveProject, setSetting } from '../state/db'
   import { Session } from '../state/session.svelte'
   import { insertElements } from '../editor/commands'
@@ -34,7 +35,7 @@
   let width = $state(typeof innerWidth === 'number' ? innerWidth : 1280)
   let keyboard = $state(false)
   const compact = $derived(width < 760)
-  const narrow = $derived(width < 1120)
+  const narrow = $derived(width < 1240)
 
   const TABS: { id: View; label: string; icon: IconName }[] = [
     { id: 'szenen', label: 'Szenen', icon: 'strips' }, { id: 'skript', label: 'Skript', icon: 'page' },
@@ -121,6 +122,7 @@
           <button class="icon" aria-label="Wiederholen" disabled={!s.canRedo} onclick={() => s.redo()}><Icon name="redo" /></button>
         {/if}
         <button class="icon" aria-label="Skript und Verbindung einstellen" onclick={() => (dialog = 'settings')}><Icon name="settings" /></button>
+        {#if isPreview && !compact}<claude-share></claude-share>{/if}
         <button class="btn" onclick={() => (dialog = 'export')}>{compact ? 'Export' : 'Exportieren'}</button>
         {#if narrow && !compact && view === 'skript'}<button class="btn main" onclick={() => (sheet = !sheet)} aria-expanded={sheet}>Szene</button>{/if}
       </div>
@@ -179,6 +181,7 @@
   .top nav button:hover { color: var(--ink); }
   .top nav button[aria-current] { background: var(--desk); color: var(--ink); font-weight: 700; }
   .tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  claude-share { --claude-color: var(--ink); --claude-background: var(--raised); --claude-radius: 3px; --claude-height: 40px; --claude-font-family: 'Ronzino', sans-serif; }
   .left { grid-area: left; min-height: 0; }
   main { grid-area: main; min-width: 0; min-height: 0; position: relative; }
   .view { height: 100%; position: relative; }
