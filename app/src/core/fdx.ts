@@ -12,7 +12,8 @@ const FROM_FDX: Record<string, ElementType> = {
   'new act': 'centered', 'end of act': 'centered', singing: 'dialogue', lyrics: 'dialogue',
 }
 
-const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
+/** XML verbietet Steuerzeichen auch maskiert, ein einziges macht die ganze Datei ungültig. */
+const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 
 function runsXml(e: ScriptElement): string {
   const runs = e.runs.length ? e.runs : [{ text: '' }]

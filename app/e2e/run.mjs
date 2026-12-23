@@ -237,6 +237,13 @@ await Promise.all([
     await page.waitForSelector('text=läuft stumm weiter', { timeout: 20000 }); await page.waitForTimeout(150)
     ok(!(await page.textContent('.sub')).includes('Der sitzt da'), 'springt zurück: ' + (await page.textContent('.sub')))
   }, {}, mockClaude),
+  test('Ein beschädigtes Skript versperrt die App nicht', async (page) => {
+    await page.evaluate(() => new Promise((done) => { const r = indexedDB.open('skriptkid'); r.onsuccess = () => { const t = r.result.transaction('projects', 'readwrite').objectStore('projects'); t.getAll().onsuccess = (e) => { const p = e.target.result[0]; p.shots = Object.fromEntries(Object.entries(p.shots).map(([k, v]) => [k, v.map((s) => ({ ...s, size: 'kaputt' }))])); t.put(p).onsuccess = done } } }))
+    page.removeAllListeners('console'); page.removeAllListeners('pageerror')
+    await page.reload(); await page.waitForSelector('text=lässt sich nicht anzeigen')
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Als Datei sichern')]); ok(dl.suggestedFilename().endsWith('.json'), 'keine Sicherung')
+    await page.click('text=Zu allen Skripten'); await page.click('text=Neues Skript'); await page.click('text=Skript anlegen'); await page.waitForSelector('.ProseMirror')
+  }),
   test('Zeichnen auf dem Bild', async (page) => {
     await page.click('nav >> text=Storyboard'); await page.click('.panel >> nth=0')
     const b = await page.locator('.pad').boundingBox()

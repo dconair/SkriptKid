@@ -44,6 +44,13 @@ describe('Fehler aus der ersten Prüfung', () => {
 })
 
 describe('Sicherung', () => {
+  it('Steuerzeichen und reservierte IDs machen nichts kaputt', () => {
+    const p = importFile('x', 'INT. KITCHEN - DAY\n\nAnna walks in.\n\n\fShe sits.\u0007')
+    expect(exportFdx(p)).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/)
+    expect(textOf(p.elements.at(-1)!)).toBe('She sits.')
+    const q = importFile('x', '{"kind":"skriptkid-projekt","project":{"elements":[{"id":"constructor","type":"scene","runs":[]},{"id":"__proto__","type":"scene","runs":[]}]}}')
+    expect(() => breakdown(q)).not.toThrow()
+  })
   it('übersteht den Rundlauf vollständig', () => {
     const p = sampleProject()
     const shot = Object.values(p.shots)[0]![0]!
@@ -64,6 +71,8 @@ describe('Sicherung', () => {
     const svg = shotSvg(p.shots.a![0]!, { ANNA: { ...lookOf('ANNA'), ...p.cast.ANNA } })
     expect(svg).not.toMatch(/<script|undefined|NaN|onerror/)
     expect(p.shots.b).toEqual([])
+    const twins = importFile('x', JSON.stringify({ kind: 'skriptkid-projekt', project: { elements: [{ id: 'a', type: 'scene', runs: [] }], shots: { a: [{ id: 'z' }, { id: 'z' }], b: [{ id: 'z' }] } } }))
+    expect(new Set(Object.values(twins.shots).flat().map((s) => s.id)).size).toBe(3)
     expect(() => breakdown(p)).not.toThrow()
     expect(() => importFile('x', '{"kind":"skriptkid-projekt"}')).toThrow(/Sicherung/)
   })

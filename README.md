@@ -60,6 +60,8 @@ npx wrangler deploy
 
 Danach in der App unter „Skript und Verbindung“ die Adresse des Workers und den eigenen Zugangscode eintragen. Modell und Limits stehen in `worker/wrangler.jsonc`. Der Worker speichert und protokolliert keine Skripttexte, nur Verbrauch pro Person.
 
+Der Worker begrenzt Anfragen pro Minute, nicht pro Tag. Setzt deshalb in der Claude Console ein monatliches Ausgabenlimit für diesen Schlüssel.
+
 Die Zugangscodes sind für ein kleines Team gedacht. Für eine öffentliche App braucht es Konten und Abrechnung pro Nutzer.
 
 ## Grenzen

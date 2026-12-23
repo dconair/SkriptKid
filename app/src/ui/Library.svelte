@@ -37,8 +37,11 @@
     input.value = ''
     if (!file) return
     error = ''
-    if (file.size > 40e6) { error = 'Diese Datei ist größer als 40 MB.'; return }
-    try { const p = importFile(file.name, await file.text()); await saveProject(p); onopen(p) } catch (x) { error = (x as Error).message }
+    // Sicherungen enthalten Bilder und dürfen groß sein, reine Skripttexte sind es nie.
+    const limit = /\.(?:json|skriptkid)$/i.test(file.name) ? 500 : 20
+    if (file.size > limit * 1e6) { error = `Diese Datei ist größer als ${limit} MB.`; return }
+    // Erst öffnen, dann speichern: Was sich nicht öffnen lässt, landet nicht in der Liste.
+    try { const p = importFile(file.name, await file.text()); onopen(p); await saveProject(p) } catch (x) { error = (x as Error).message }
   }
   const visible = $derived(list?.filter((p) => !removed.includes(p)) ?? [])
   function remove(p: Project) { removed = [...removed, p]; setTimeout(() => undoButton?.focus()) }

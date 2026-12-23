@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { newProject } from '../core/project'
+  import { newProject, toProjectFile } from '../core/project'
   import { sampleProject } from '../core/sample'
   import { el, type Project } from '../core/types'
   import { findAi, type AiProvider } from '../platform/ai'
   import { findSpeech, type SpeechProvider } from '../platform/speech'
+  import { safeName, saveFile } from '../platform/files'
   import { isPreview } from '../platform/host'
   import { getSetting, listProjects, saveProject, setSetting } from '../state/db'
   import { Session } from '../state/session.svelte'
@@ -50,6 +51,11 @@
     view = 'skript'
     void setSetting('last', p.id)
   }
+  let rescued = $state('')
+  async function rescue() {
+    if (!session) return
+    try { rescued = (await saveFile(`${safeName(session.title)} SkriptKid.json`, toProjectFile(session.project()), 'application/json')) ?? '' } catch (e) { rescued = (e as Error).message }
+  }
   function leave() { session?.destroy(); session = null; void setSetting('last', '') }
 
   onMount(() => {
@@ -59,7 +65,7 @@
       try {
         const [list, last] = [await listProjects(), await getSetting<string>('last')]
         const p = list.find((x) => x.id === last)
-        if (p) open(p)
+        if (p) { try { open(p) } catch { session = null; void setSetting('last', '') } }
         else if (!list.length && last === undefined) { const s = sampleProject(); await saveProject(s); open(s) }
       } catch { open(newProject()) }
       ready = true
@@ -114,6 +120,7 @@
 
 <svelte:window bind:innerWidth={width} />
 
+<svelte:boundary onerror={(e) => console.error(e)}>
 {#if session}
   {const s = $derived(session)}
   <div class={["app", { compact, narrow }]}>
@@ -176,6 +183,16 @@
 {:else if ready}
   <Library onopen={open} />
 {/if}
+  {#snippet failed(_error, reset)}
+    <!-- Ein beschädigtes Skript darf nie den Weg zu den anderen versperren. -->
+    <main class="broken">
+      <h1>Dieses Skript lässt sich nicht anzeigen</h1>
+      <p>Der Text ist noch da. Sichere ihn als Datei und geh dann zurück zu deinen anderen Skripten.</p>
+      <div><button class="btn" onclick={rescue}>Als Datei sichern</button><button class="btn main" onclick={() => { const s = session; session = null; ready = true; void setSetting('last', ''); s?.destroy(); reset() }}>Zu allen Skripten</button></div>
+      {#if rescued}<p role="status">{rescued}</p>{/if}
+    </main>
+  {/snippet}
+</svelte:boundary>
 
 <style>
   .app { position: fixed; left: 0; right: 0; top: var(--vt, 0px); height: var(--vh, 100dvh); display: grid; grid-template: 'top top top' auto 'left main right' minmax(0, 1fr) / 264px minmax(0, 1fr) auto; }
@@ -194,6 +211,8 @@
   .left { grid-area: left; min-height: 0; }
   main { grid-area: main; min-width: 0; min-height: 0; position: relative; }
   .view { height: 100%; position: relative; }
+  .broken { display: grid; gap: 18px; justify-items: start; max-width: 620px; padding: max(60px, 12vh) 24px; }
+  .broken div { display: flex; flex-wrap: wrap; gap: 8px; }
   .right { grid-area: right; width: 340px; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
   .right:focus-visible { outline: none; }
   .switch { display: flex; align-items: center; gap: 2px; padding: 6px 12px 0; }

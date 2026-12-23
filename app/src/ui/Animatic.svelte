@@ -171,7 +171,7 @@
       <div class="voices">
         {#each people as n (n)}
           <div><label for="v-{n}">{n}</label>
-            <select id="v-{n}" value={session.cast[n]?.voice ?? ''} onchange={(e) => assign(n, e.currentTarget.value)}><option value="">Automatisch</option>{#each voices as v (v.id)}<option value={v.id}>{v.label}</option>{/each}</select>
+            <select id="v-{n}" value={session.cast[n]?.voice ?? ''} onchange={(e) => assign(n, e.currentTarget.value)}><option value="">Automatisch</option>{#each voices as v, i (i)}<option value={v.id}>{v.label}</option>{/each}</select>
             <button class="icon" aria-label="{n} anhören" onclick={() => sample(n)}><Icon name="play" size={18} /></button></div>
         {/each}
         <p class="note">{voices.length ? speech?.note : 'Auf diesem Gerät ist keine Stimme in der Skriptsprache installiert.'}</p>

@@ -178,7 +178,8 @@ function readShots(v: unknown, count: number): AiShot[] {
 function readNeeds(v: Record<string, unknown>): AiNeeds {
   return {
     characters: (Array.isArray(v.characters) ? v.characters : []).filter(isObj).slice(0, 40)
-      .map((c) => ({ name: text(c.name, 60).toUpperCase(), description: text(c.description, 200), speaks: c.speaks === true })).filter((c) => c.name),
+      .map((c) => ({ name: text(c.name, 60).toUpperCase(), description: text(c.description, 200), speaks: c.speaks === true }))
+      .filter((c, i, all) => c.name && all.findIndex((x) => x.name === c.name) === i),
     extras: texts(v.extras), props: texts(v.props),
   }
 }

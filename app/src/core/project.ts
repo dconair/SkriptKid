@@ -47,7 +47,8 @@ function readProjectFile(text: string): Project {
   const seen = new Set<string>()
   const elements = raws(p.elements, 50000).filter((e) => (ELEMENT_TYPES as readonly unknown[]).includes(e.type)).map((e): ScriptElement => {
     let id = str(e.id, 60)
-    if (!id || seen.has(id)) id = uid()
+    // „constructor“ und Ähnliches gibt es auf jedem Objekt schon.
+    if (!id || seen.has(id) || id in {}) id = uid()
     seen.add(id)
     return {
       id, type: e.type as ScriptElement['type'],
@@ -60,7 +61,7 @@ function readProjectFile(text: string): Project {
   return {
     ...base, title: str(p.title, 500) || base.title, author: str(p.author), contact: str(p.contact), draft: str(p.draft), ...(extra.length && { extra }),
     lang: pick(['de', 'en'], p.lang, 'de'), format: pick(['a4', 'letter'], p.format, 'a4'), sceneNumbers: p.sceneNumbers === true, elements,
-    shots: table(p.shots, (x) => raws(x, 500).map(readShot)),
+    shots: table(p.shots, (x) => raws(x, 500).map(readShot).map((s) => { const id = seen.has(s.id) ? uid('s') : s.id; seen.add(id); return { ...s, id } })),
     scenes: table(p.scenes, (x): SceneMeta => { const m = isRaw(x) ? x : {}; return { props: strs(m.props), extras: strs(m.extras), silent: strs(m.silent), ...(str(m.synopsis) && { synopsis: str(m.synopsis) }) } }),
     cast: table(p.cast, (x): CastEntry => {
       const c = isRaw(x) ? x : {}
@@ -77,8 +78,10 @@ const englishHeadings = (els: ScriptElement[]) => {
 
 export function importFile(name: string, text: string): Project {
   if (/^\s*\{/.test(text) && text.includes(FILE_KIND)) return readProjectFile(text)
-  const fdx = /<FinalDraft[\s>]/.test(text.slice(0, 2000))
-  const s: ParsedScript = fdx ? parseFdx(text) : parseFountain(text)
+  // Seitenvorschübe aus PDF-Umwandlungen sind Zeilenwechsel, andere Steuerzeichen gehören in kein Skript.
+  const clean = text.replace(/\f/g, '\n').replace(/[\u0000-\u0008\u000b\u000e-\u001f\ufffe\uffff]/g, '')
+  const fdx = /<FinalDraft[\s>]/.test(clean.slice(0, 2000))
+  const s: ParsedScript = fdx ? parseFdx(clean) : parseFountain(clean)
   if (!s.elements.length) throw new Error('In dieser Datei steht kein Skript, das sich lesen lässt.')
   const lang: Lang = englishHeadings(s.elements) ? 'en' : 'de'
   const format: FormatId = lang === 'en' ? 'letter' : 'a4'
