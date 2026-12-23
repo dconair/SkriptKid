@@ -16,3 +16,4 @@ app/src-tauri/gen/schemas/
 *.p8
 *.p12
 *.mobileprovision
+worker/worker-configuration.d.ts

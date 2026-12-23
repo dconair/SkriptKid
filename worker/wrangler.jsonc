@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "skriptkid-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  // Geheimnisse gehören nicht hierher, sondern nach: wrangler secret put <NAME>
+  "secrets": { "required": ["ANTHROPIC_API_KEY", "ACCESS_CODES"] },
+  "vars": {
+    // Günstiger, etwas weniger treffsicher: claude-sonnet-5-6
+    "AI_MODEL": "claude-opus-5-6",
+    // Leer = direkt zur Anthropic API. Hier ließe sich ein Cloudflare AI Gateway eintragen.
+    "ANTHROPIC_BASE_URL": "",
+    // Herkunft der App: iOS/macOS, Android und Entwicklung
+    "ALLOWED_ORIGINS": "tauri://localhost,http://tauri.localhost,https://tauri.localhost,http://localhost:5173"
+  },
+  // Schutz gegen Endlosschleifen und geteilte Zugangscodes, pro Person
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 12, "period": 60 } }],
+  "observability": { "enabled": true, "logs": { "enabled": true, "head_sampling_rate": 1 }, "traces": { "enabled": true, "head_sampling_rate": 0.1 } }
+}

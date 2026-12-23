@@ -1,0 +1,4 @@
+# Nach .dev.vars kopieren (steht in .gitignore) und ausfüllen.
+ANTHROPIC_API_KEY=
+# Ein Zugangscode pro Person, Form name:code, durch Komma getrennt. Code erzeugen: openssl rand -hex 24
+ACCESS_CODES=
