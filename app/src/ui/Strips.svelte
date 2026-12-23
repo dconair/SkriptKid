@@ -95,7 +95,7 @@
   .strip:focus-visible { outline-color: #111; outline-offset: -4px; }
   .no { font-weight: 700; font-size: 19px; line-height: 1; padding-top: 1px; }
   .place { display: grid; font-size: 13px; line-height: 1.25; }
-  .place b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+  .place b { font-size: 14px; hyphens: auto; overflow-wrap: anywhere; text-transform: uppercase; }
   .place .sub { font-weight: 500; }
   .len { font-size: 18px; line-height: 1.2; font-weight: 500; }
   .grip { flex: none; width: 26px; display: grid; place-items: center; opacity: .35; cursor: grab; touch-action: none; }
@@ -107,4 +107,11 @@
   .none { padding: 10px 6px; }
   .new { width: 100%; justify-content: flex-start; margin-top: 8px; }
   @media (pointer: coarse) { .grip { width: 40px; opacity: .6; } }
+  @media (min-width: 760px) and (max-width: 960px) {
+    .strips { padding-inline: 4px; }
+    .strip { grid-template-columns: 22px minmax(0, 1fr); padding-left: 12px; padding-right: 0; }
+    .len { grid-column: 2; font-size: 16px; }
+    .place b { font-size: 13px; }
+    .grip { width: 32px; }
+  }
 </style>

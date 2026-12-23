@@ -1,6 +1,8 @@
 import { parseFdx, toFdx } from './fdx'
 import { parseFountain, toFountain, type ParsedScript } from './fountain'
-import { ELEMENT_TYPES, uid, type FormatId, type Lang, type Project, type ScriptElement } from './types'
+import { ANGLES, MOVES, SET_LABELS, SIZES } from './shots'
+import { HAIR } from './sketch'
+import { ELEMENT_TYPES, uid, type CastEntry, type FormatId, type Lang, type Project, type SceneMeta, type ScriptElement, type SetPiece, type Shot, type ShotFigure, type Stroke } from './types'
 
 export function newProject(over: Partial<Project> = {}): Project {
   return {
@@ -13,20 +15,57 @@ const FILE_KIND = 'skriptkid-projekt'
 /** Vollständige Sicherung samt Storyboard; Fountain und FDX kennen keine Bilder. */
 export const toProjectFile = (p: Project) => JSON.stringify({ kind: FILE_KIND, version: 1, project: p })
 
+type Raw = Record<string, unknown>
+const isRaw = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v)
+const raws = (v: unknown, max: number): Raw[] => (Array.isArray(v) ? v.filter(isRaw).slice(0, max) : [])
+const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '')
+const strs = (v: unknown, max = 200) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200)))].slice(0, max) : [])
+const pick = <T extends string>(list: readonly T[], v: unknown, or: T): T => (list.includes(v as T) ? (v as T) : or)
+const num = (v: unknown, min: number, max: number, or: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : or)
+/** Fremde Schlüssel landen in Objekten ohne Prototyp-Tricks. */
+const table = <T>(v: unknown, read: (x: unknown) => T): Record<string, T> =>
+  Object.fromEntries((isRaw(v) ? Object.entries(v) : []).filter(([k]) => k !== '__proto__' && k.length < 200).map(([k, x]) => [k, read(x)]))
+
+const readShot = (v: Raw): Shot => ({
+  id: str(v.id, 60) || uid('s'),
+  size: pick(SIZES.map((x) => x.id), v.size, 'halbnah'), angle: pick(ANGLES.map((x) => x.id), v.angle, 'normal'), move: pick(MOVES.map((x) => x.id), v.move, 'fest'),
+  figures: raws(v.figures, 5).map((f): ShotFigure => ({ name: str(f.name, 100), x: num(f.x, 0, 1, 0.5), facing: pick(['kamera', 'links', 'rechts', 'weg'], f.facing, 'kamera'), pose: pick(['steht', 'sitzt', 'geht', 'liegt'], f.pose, 'steht') })),
+  set: strs(v.set, 4).filter((x): x is SetPiece => Object.hasOwn(SET_LABELS, x)),
+  exterior: v.exterior === true, night: v.night === true, caption: str(v.caption), covers: strs(v.covers, 400),
+  strokes: raws(v.strokes, 5000).map((s): Stroke => ({ d: str(s.d, 100000), w: num(s.w, 0.5, 80, 3), tone: pick(['tusche', 'marker', 'weiss'], s.tone, 'tusche') })),
+  ...(typeof v.seconds === 'number' && { seconds: num(v.seconds, 1, 120, 3) }),
+  ...(typeof v.image === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(v.image) && { image: v.image }),
+})
+
+/** Sicherungen können beschädigt oder fremd sein: Nur bekannte Felder mit gültigen Werten kommen herein. */
 function readProjectFile(text: string): Project {
   const bad = new Error('Diese Datei ist keine SkriptKid-Sicherung.')
-  let v: { kind?: string; project?: Partial<Project> }
-  try { v = JSON.parse(text) as typeof v } catch { throw bad }
-  const p = v?.project
-  if (v?.kind !== FILE_KIND || !p || !Array.isArray(p.elements)) throw bad
-  const elements = p.elements.filter((e): e is ScriptElement => !!e && (ELEMENT_TYPES as readonly string[]).includes(e.type) && Array.isArray(e.runs))
-    .map((e) => ({ ...e, id: String(e.id || uid()), runs: e.runs.map((r) => ({ ...r, text: String(r?.text ?? '') })) }))
+  let v: unknown
+  try { v = JSON.parse(text) } catch { throw bad }
+  const p = isRaw(v) && v.kind === FILE_KIND && isRaw(v.project) ? v.project : null
+  if (!p || !Array.isArray(p.elements)) throw bad
+  const seen = new Set<string>()
+  const elements = raws(p.elements, 50000).filter((e) => (ELEMENT_TYPES as readonly unknown[]).includes(e.type)).map((e): ScriptElement => {
+    let id = str(e.id, 60)
+    if (!id || seen.has(id)) id = uid()
+    seen.add(id)
+    return {
+      id, type: e.type as ScriptElement['type'],
+      runs: raws(e.runs, 5000).map((r) => ({ text: str(r.text, 100000), ...(r.b === true && { b: true }), ...(r.i === true && { i: true }), ...(r.u === true && { u: true }) })),
+      ...(e.dual === true && { dual: true }), ...(str(e.sceneNumber, 12) && { sceneNumber: str(e.sceneNumber, 12) }), ...(e.breakBefore === true && { breakBefore: true }),
+    }
+  })
+  const extra = Array.isArray(p.extra) ? p.extra.filter((x): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && !!x[0] && typeof x[1] === 'string').slice(0, 20) : []
   const base = newProject()
-  const rec = <T>(x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, T>) : {})
   return {
-    ...base, title: String(p.title || base.title), author: String(p.author ?? ''), contact: String(p.contact ?? ''), draft: String(p.draft ?? ''),
-    lang: p.lang === 'en' ? 'en' : 'de', format: p.format === 'letter' ? 'letter' : 'a4', sceneNumbers: !!p.sceneNumbers,
-    elements, shots: rec(p.shots), scenes: rec(p.scenes), cast: rec(p.cast),
+    ...base, title: str(p.title, 500) || base.title, author: str(p.author), contact: str(p.contact), draft: str(p.draft), ...(extra.length && { extra }),
+    lang: pick(['de', 'en'], p.lang, 'de'), format: pick(['a4', 'letter'], p.format, 'a4'), sceneNumbers: p.sceneNumbers === true, elements,
+    shots: table(p.shots, (x) => raws(x, 500).map(readShot)),
+    scenes: table(p.scenes, (x): SceneMeta => { const m = isRaw(x) ? x : {}; return { props: strs(m.props), extras: strs(m.extras), silent: strs(m.silent), ...(str(m.synopsis) && { synopsis: str(m.synopsis) }) } }),
+    cast: table(p.cast, (x): CastEntry => {
+      const c = isRaw(x) ? x : {}
+      return { ...(str(c.voice, 300) && { voice: str(c.voice, 300) }), ...(HAIR.includes(c.hair as never) && { hair: c.hair as CastEntry['hair'] }), ...([0, 1, 2, 3].includes(c.tone as number) && { tone: c.tone as CastEntry['tone'] }) }
+    }),
   }
 }
 

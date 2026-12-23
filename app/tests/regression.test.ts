@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { looksLikeHeading } from '../src/core/heading'
 import { layoutScript, toLayoutElements } from '../src/core/layout'
-import { exportFdx, exportFountain, importFile, newProject } from '../src/core/project'
+import { exportFdx, exportFountain, importFile, newProject, toProjectFile } from '../src/core/project'
+import { breakdown } from '../src/core/breakdown'
+import { sampleProject } from '../src/core/sample'
+import { lookOf, shotSvg } from '../src/core/sketch'
 import { parseFountain, toFountain } from '../src/core/fountain'
 import { el, textOf, type ScriptElement } from '../src/core/types'
 
@@ -37,5 +40,31 @@ describe('Fehler aus der ersten Prüfung', () => {
     const p = parseFountain(src)
     expect(layoutScript(toLayoutElements(p.elements), 'a4').pages).toBe(2)
     expect(toFountain(p.elements)).toContain('## Akt 2')
+  })
+})
+
+describe('Sicherung', () => {
+  it('übersteht den Rundlauf vollständig', () => {
+    const p = sampleProject()
+    const shot = Object.values(p.shots)[0]![0]!
+    shot.strokes = [{ d: 'M1 1L2 2', w: 3, tone: 'marker' }]
+    shot.image = 'data:image/jpeg;base64,AAAA'
+    const q = importFile('x.json', toProjectFile(p))
+    for (const k of ['title', 'author', 'draft', 'lang', 'format', 'sceneNumbers', 'elements', 'shots', 'scenes', 'cast'] as const) expect(JSON.parse(JSON.stringify(q[k])), k).toEqual(JSON.parse(JSON.stringify(p[k])))
+  })
+  it('lässt aus manipulierten Dateien nichts Gefährliches und nichts Kaputtes herein', () => {
+    const evil = '"/><script>alert(1)</script>'
+    const file = JSON.stringify({ kind: 'skriptkid-projekt', project: {
+      title: { x: 1 }, elements: [{ id: 'a', type: 'scene', runs: [{ text: 'INNEN. X – TAG' }] }, { id: 'a', type: 'action', runs: 'nein' }, { type: 'boese' }, null],
+      shots: { a: [{ size: evil, angle: 'constructor', move: 7, set: ['toString', evil], figures: [{ name: evil, x: evil, facing: evil, pose: 'constructor' }], strokes: [{ d: evil, w: evil, tone: evil }], image: `data:image/svg+xml,${evil}`, covers: 'x', caption: null }, 5], b: 'nein' },
+      scenes: { a: { props: [evil, 3] } }, cast: { ANNA: { hair: 'constructor', tone: evil } },
+    } })
+    const p = importFile('x', file)
+    expect(new Set(p.elements.map((e) => e.id)).size).toBe(p.elements.length)
+    const svg = shotSvg(p.shots.a![0]!, { ANNA: { ...lookOf('ANNA'), ...p.cast.ANNA } })
+    expect(svg).not.toMatch(/<script|undefined|NaN|onerror/)
+    expect(p.shots.b).toEqual([])
+    expect(() => breakdown(p)).not.toThrow()
+    expect(() => importFile('x', '{"kind":"skriptkid-projekt"}')).toThrow(/Sicherung/)
   })
 })
