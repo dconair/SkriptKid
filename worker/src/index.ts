@@ -10,7 +10,7 @@ const HEARTBEAT_MS = 10_000
 const MAX_BODY = LIMITS.total * 4
 
 export default {
-  async fetch(request, env, ctx): Promise<Response> {
+  async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url)
     const cors = corsHeaders(request, env)
     if (request.method === 'OPTIONS') return new Response(null, { status: cors ? 204 : 403, headers: cors ?? {} })
@@ -35,7 +35,7 @@ export default {
     try { input = readRequest(JSON.parse(raw)) } catch { /* bleibt null */ }
     if (!input) return fail(400, 'Die Anfrage ist leer, zu lang oder unlesbar.')
 
-    return stream(task, input, person, env, ctx, { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, request.signal)
+    return stream(task, input, person, env, { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, request.signal)
   },
 } satisfies ExportedHandler<Env>
 
@@ -43,14 +43,15 @@ export default {
  * Antwortet sofort und hält die Leitung mit Leerzeichen offen, bis Claude fertig ist.
  * Leerzeichen vor dem Objekt sind gültiges JSON, die App braucht keinen eigenen Parser.
  */
-function stream(task: AiTask, input: AiRequest, person: string, env: Env, ctx: ExecutionContext, headers: Record<string, string>, signal: AbortSignal): Response {
+function stream(task: AiTask, input: AiRequest, person: string, env: Env, headers: Record<string, string>, signal: AbortSignal): Response {
   const encoder = new TextEncoder()
   const abort = new AbortController()
   signal.addEventListener('abort', () => abort.abort(), { once: true })
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const beat = setInterval(() => { try { controller.enqueue(encoder.encode(' ')) } catch { abort.abort() } }, HEARTBEAT_MS)
-      const work = ask(task, input, person, env, abort.signal).then(
+      // Bewusst ohne ctx.waitUntil: Geht die App, soll auch die Anfrage an Claude enden.
+      void ask(task, input, person, env, abort.signal).then(
         (data) => ({ ok: true, data }),
         (e: unknown) => ({ ok: false, error: explain(e, task) }),
       ).then((result) => {
@@ -59,7 +60,6 @@ function stream(task: AiTask, input: AiRequest, person: string, env: Env, ctx: E
         controller.enqueue(encoder.encode(JSON.stringify(result)))
         controller.close()
       })
-      ctx.waitUntil(work)
     },
     // Bricht die App ab, hört auch Claude auf zu schreiben und kostet nichts mehr.
     cancel() { abort.abort() },
