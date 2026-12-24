@@ -18,6 +18,9 @@ async function fit(src: string, w: number, h: number, trim = 0, quality = 0.82):
   const iw = img.naturalWidth * (1 - 2 * trim), ih = img.naturalHeight * (1 - 2 * trim)
   const k = Math.max(w / iw, h / ih)
   g.drawImage(img, (w - img.naturalWidth * k) / 2, (h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k)
+  // Storyboards sind schwarzweiß, das Bildmodell mischt manchmal einen Farbstich hinein.
+  g.globalCompositeOperation = 'saturation'
+  g.fillStyle = '#808080'; g.fillRect(0, 0, w, h)
   return c.toDataURL('image/jpeg', quality)
 }
 
