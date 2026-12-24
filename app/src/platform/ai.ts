@@ -1,9 +1,18 @@
 import { aiFormatHint, aiPrompt, AI_SYSTEM, readResult, type AiRequest, type AiResults, type AiTask } from '../../../shared/ai'
+import type { PictureRequest } from '../../../shared/picture'
+import type { Lang } from '../core/types'
 import { getSetting, setSetting } from '../state/db'
 import { capability } from './host'
 
 export interface AiConnection { url: string; token: string }
-export interface AiProvider { label: string; run<T extends AiTask>(task: T, req: AiRequest, signal: AbortSignal): Promise<AiResults[T]> }
+export interface AiProvider {
+  label: string
+  run<T extends AiTask>(task: T, req: AiRequest, signal: AbortSignal): Promise<AiResults[T]>
+  /** Zeichnet ein Bild und liefert es als Data-URL. Nur mit eigenem Server. */
+  draw?(req: PictureRequest, signal: AbortSignal): Promise<string>
+  /** Schreibt ein kurzes Tonstück (WAV) mit. Nur mit eigenem Server. */
+  listen?(wav: Uint8Array<ArrayBuffer>, lang: Lang, names: string[]): Promise<string>
+}
 
 export class AiError extends Error {
   constructor(message: string, readonly cancelled = false) { super(message) }
@@ -37,23 +46,25 @@ function previewAi(sample: Sample): AiProvider {
 }
 
 function workerAi({ url, token }: AiConnection): AiProvider {
+  const base = url.replace(/\/+$/, '')
+  async function post<T>(path: string, body: BodyInit, type: string, signal?: AbortSignal): Promise<T> {
+    let res: Response
+    try {
+      res = await fetch(base + path, { method: 'POST', signal, headers: { 'content-type': type, authorization: `Bearer ${token}` }, body })
+    } catch {
+      if (signal?.aborted) throw new AiError('', true)
+      throw new AiError('Der Server ist nicht erreichbar. Prüfe Verbindung und Adresse in den Einstellungen.')
+    }
+    const out = (await res.json().catch(() => null)) as { ok?: boolean; data?: T; error?: string } | null
+    if (signal?.aborted) throw new AiError('', true)
+    if (!out?.ok) throw new AiError(out?.error ?? `Der Server hat mit Fehler ${res.status} geantwortet.`)
+    return out.data as T
+  }
   return {
-    label: 'Claude über euren Server',
-    async run(task, req, signal) {
-      let res: Response
-      try {
-        res = await fetch(`${url.replace(/\/+$/, '')}/v1/ai/${task}`, {
-          method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(req),
-        })
-      } catch (e) {
-        if (signal.aborted) throw new AiError('', true)
-        throw new AiError('Der Server ist nicht erreichbar. Prüfe Verbindung und Adresse in den Einstellungen.')
-      }
-      const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: unknown; error?: string } | null
-      if (signal.aborted) throw new AiError('', true)
-      if (!body?.ok) throw new AiError(body?.error ?? `Der Server hat mit Fehler ${res.status} geantwortet.`)
-      return readResult(task, body.data, req)
-    },
+    label: 'Verbunden mit eurem Server',
+    run: async (task, req, signal) => readResult(task, await post<unknown>(`/v1/ai/${task}`, JSON.stringify(req), 'application/json', signal), req),
+    draw: (req, signal) => post<string>('/v1/image', JSON.stringify(req), 'application/json', signal),
+    listen: (wav, lang, names) => post<string>(`/v1/listen?${new URLSearchParams({ lang, names: names.slice(0, 20).join(', ') })}`, wav, 'audio/wav'),
   }
 }
 

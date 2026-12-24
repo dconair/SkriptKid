@@ -1,137 +1,130 @@
+import { lineLang } from '../core/voices'
 import type { Lang } from '../core/types'
-import { hash } from '../core/sketch'
-import { capability, invoke, isAndroid, isNative } from './host'
+import type { VoiceIn, VoiceOut } from './voice/voice.worker'
 
-export interface VoiceOption { id: string; label: string }
-export interface SpeechLine { text: string; speaker: string; voice?: string; gapMs: number }
+export interface SpeechLine { text: string; voice: string; gapMs: number }
+/** `share` steigt beim Laden von 0 auf 1; `waiting` heißt: Der Ton rechnet noch, gleich geht es weiter. */
+export interface SpeechStatus { loading: boolean; share: number; waiting: boolean }
 export interface SpeechProvider {
-  /** Kurzer Hinweis zu Herkunft und Grenzen der Stimmen */
-  note: string
-  voices(lang: Lang): Promise<VoiceOption[]>
-  /** Spricht die Zeilen nacheinander. `onLine` meldet den Beginn, `onDone` das Ende jeder Zeile. */
-  speak(lines: SpeechLine[], lang: Lang, onLine: (i: number) => void, onDone: (i: number) => void): Promise<void>
+  /** Im Klick aufrufen: Safari gibt Ton nur nach einer Berührung frei. */
+  unlock(): void
+  /** Rechnet Zeilen im Voraus, damit das Gespräch ohne Lücke läuft. */
+  prepare(lines: { text: string; voice: string }[], lang: Lang): void
+  /** Spricht die Zeilen nacheinander. `onLine` meldet Beginn und Länge jeder Zeile, `onDone` ihr Ende. */
+  speak(lines: SpeechLine[], lang: Lang, onLine: (i: number, seconds: number) => void, onDone: (i: number) => void): Promise<void>
   stop(): void
+  watch(fn: (s: SpeechStatus) => void): () => void
 }
-
 export class Interrupted extends Error {}
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** Gibt Figuren ohne gewählte Stimme eine feste, unterscheidbare Stimme. */
-function autoVoice(speaker: string, voices: VoiceOption[]): string | undefined {
-  return voices.length ? voices[hash(speaker) % voices.length]!.id : undefined
-}
+interface Clip { audio: Float32Array<ArrayBuffer>; rate: number }
+/** Rund zehn Minuten Ton im Speicher, danach fällt das Älteste heraus. */
+const KEEP = 200
 
-interface ClaudeTts {
-  speak(lines: { text: string; voice?: string; gapBeforeMs?: number; id?: string }[], o?: { language?: string }): Promise<unknown>
-  stop(): Promise<void>
-  onLine(h: (e: { line: number }) => void): () => void
-}
+/** Zehn freie Stimmen, die auf dem Gerät selbst gerechnet werden: ohne Konto, ohne Kosten, ohne Netz. */
+class LocalVoices implements SpeechProvider {
+  private worker: Worker | null = null
+  private ready: Promise<void> | null = null
+  private ctx: AudioContext | null = null
+  private source: AudioBufferSourceNode | null = null
+  private clips = new Map<string, Promise<Clip>>()
+  private open = new Map<number, { ok(c: Clip): void; no(e: Error): void }>()
+  private next = 1
+  private run = 0
+  private wake: (() => void) | null = null
+  private state: SpeechStatus = { loading: false, share: 0, waiting: false }
+  private watchers = new Set<(s: SpeechStatus) => void>()
 
-function previewSpeech(tts: ClaudeTts): SpeechProvider {
-  const names = [['buttery', 'Stimme A'], ['airy', 'Stimme B'], ['glassy', 'Stimme C'], ['rounded', 'Stimme D']] as const
-  const all = names.map(([id, label]) => ({ id, label }))
-  return {
-    note: 'Vorschau-Stimmen von Claude. Auf Deutsch können sie ähnlich klingen; in der App sprechen die Stimmen des Geräts.',
-    voices: async () => all,
-    async speak(lines, lang, onLine, onDone) {
-      let last = -1
-      const off = tts.onLine(({ line }) => { if (last >= 0) onDone(last); last = line; onLine(line) })
-      try {
-        await tts.speak(lines.map((l) => ({ text: l.text.slice(0, 1990), voice: l.voice ?? autoVoice(l.speaker, all), gapBeforeMs: l.gapMs })), { language: lang })
-        if (last >= 0) onDone(last)
-      } catch (e) {
-        const code = (e as { code?: string })?.code
-        if (code === 'stopped') throw new Interrupted()
-        throw new Error(code === 'rate_limited' ? 'Die Vorschau-Stimmen haben gerade ihr Limit erreicht.' : code === 'not_granted' ? 'Vorlesen ist für diese Seite ausgeschaltet.' : 'Die Stimme konnte nicht abgespielt werden.')
-      } finally { off() }
-    },
-    stop: () => { tts.stop().catch(() => {}) },
+  watch(fn: (s: SpeechStatus) => void) { this.watchers.add(fn); fn(this.state); return () => { this.watchers.delete(fn) } }
+  private set(p: Partial<SpeechStatus>) { this.state = { ...this.state, ...p }; this.watchers.forEach((w) => w(this.state)) }
+
+  unlock() {
+    // Sonst bleibt der Ton auf dem iPhone stumm, wenn der Klingelschalter aus ist.
+    const session = (navigator as { audioSession?: { type: string } }).audioSession
+    if (session) session.type = 'playback'
+    this.ctx ??= new AudioContext()
+    if (this.ctx.state !== 'running') void this.ctx.resume()
   }
-}
 
-function systemSpeech(synth: SpeechSynthesis): SpeechProvider {
-  let run = 0
-  const list = async (lang: Lang) => {
-    if (!synth.getVoices().length) await Promise.race([new Promise((r) => synth.addEventListener('voiceschanged', r, { once: true })), wait(800)])
-    return synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang))
-  }
-  return {
-    note: 'Stimmen dieses Geräts, kostenlos und offline. Nur zum Anhören: Apple erlaubt ihre Nutzung in Veröffentlichungen nicht.',
-    voices: async (lang) => (await list(lang)).map((v) => ({ id: v.voiceURI, label: v.name.replace(/\s*\(.*\)$/, '') })),
-    async speak(lines, lang, onLine, onDone) {
-      const mine = ++run
-      const voices = await list(lang)
-      const options = voices.map((v) => ({ id: v.voiceURI, label: v.name }))
-      for (const [i, l] of lines.entries()) {
-        await wait(l.gapMs)
-        if (mine !== run) throw new Interrupted()
-        const id = l.voice ?? autoVoice(l.speaker, options)
-        await new Promise<void>((resolve, reject) => {
-          const u = new SpeechSynthesisUtterance(l.text)
-          u.lang = lang === 'de' ? 'de-DE' : 'en-US'
-          u.voice = voices.find((v) => v.voiceURI === id) ?? null
-          // Bei wenigen Stimmen unterscheidet die Tonhöhe die Figuren.
-          if (!l.voice && l.speaker) u.pitch = 0.82 + (hash('p' + l.speaker) % 5) * 0.09
-          u.onstart = () => onLine(i)
-          u.onend = () => { onDone(i); resolve() }
-          u.onerror = (e) => (e.error === 'canceled' || e.error === 'interrupted' ? reject(new Interrupted()) : reject(new Error('Die Stimme konnte nicht abgespielt werden.')))
-          synth.speak(u)
-        })
-        if (mine !== run) throw new Interrupted()
+  private load(): Promise<void> {
+    this.ready ??= new Promise<void>((resolve, reject) => {
+      this.set({ loading: true, share: 0 })
+      const w = new Worker(new URL('./voice/voice.worker.ts', import.meta.url), { type: 'module', name: 'stimmen' })
+      const fail = (why: string) => {
+        console.warn('Stimmen:', why)
+        w.terminate(); this.worker = null; this.ready = null; this.clips.clear()
+        this.open.forEach((o) => o.no(new Error('Die Stimmen sind ausgefallen.'))); this.open.clear()
+        this.set({ loading: false })
+        reject(new Error('Die Stimmen lassen sich auf diesem Gerät nicht laden.'))
       }
-    },
-    stop: () => { run++; synth.cancel() },
+      w.onerror = (e) => fail(e.message || 'Hintergrundprozess gestoppt')
+      w.onmessage = ({ data }: MessageEvent<VoiceOut>) => {
+        if (data.kind === 'progress') this.set({ share: data.share })
+        else if (data.kind === 'ready') { this.set({ loading: false, share: 1 }); resolve() }
+        else if (data.kind === 'failed') fail(data.message)
+        else { const o = this.open.get(data.id); this.open.delete(data.id); if (data.kind === 'clip') o?.ok(data); else o?.no(new Error(data.message)) }
+      }
+      this.worker = w
+      w.postMessage({ kind: 'load', base: new URL('voices/', document.baseURI).href } satisfies VoiceIn)
+    })
+    return this.ready
   }
+
+  private clip(text: string, voice: string, script: Lang): Promise<Clip> {
+    const lang = lineLang(text, script)
+    const key = `${voice}|${lang}|${text}`
+    let c = this.clips.get(key)
+    if (!c) {
+      c = this.load().then(() => new Promise<Clip>((ok, no) => {
+        const id = this.next++
+        this.open.set(id, { ok, no })
+        this.worker!.postMessage({ kind: 'speak', id, text, voice, lang } satisfies VoiceIn)
+      }))
+      c.catch(() => { if (this.clips.get(key) === c) this.clips.delete(key) })
+    } else this.clips.delete(key)
+    this.clips.set(key, c)
+    if (this.clips.size > KEEP) this.clips.delete(this.clips.keys().next().value!)
+    return c
+  }
+
+  prepare(lines: { text: string; voice: string }[], lang: Lang) { for (const l of lines) void this.clip(l.text, l.voice, lang).catch(() => {}) }
+
+  private pause(ms: number): Promise<void> {
+    return new Promise((r) => { const t = setTimeout(done, ms); const self = this; function done() { clearTimeout(t); self.wake = null; r() } this.wake = done })
+  }
+
+  async speak(lines: SpeechLine[], lang: Lang, onLine: (i: number, seconds: number) => void, onDone: (i: number) => void) {
+    this.halt()
+    const mine = ++this.run
+    const check = () => { if (mine !== this.run) throw new Interrupted() }
+    this.unlock()
+    const clips = lines.map((l) => this.clip(l.text, l.voice, lang))
+    clips.forEach((c) => c.catch(() => {}))
+    for (const [i, l] of lines.entries()) {
+      const slow = setTimeout(() => { if (mine === this.run) this.set({ waiting: true }) }, 250)
+      let c: Clip
+      try { [c] = await Promise.all([clips[i]!, this.pause(l.gapMs)]) } finally { clearTimeout(slow); if (mine === this.run) this.set({ waiting: false }) }
+      check()
+      const ctx = this.ctx!
+      if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))])
+      check()
+      if (ctx.state !== 'running') throw new Error('Der Ton ist gesperrt. Tippe einmal auf „Abspielen“.')
+      const buffer = ctx.createBuffer(1, Math.max(1, c.audio.length), c.rate)
+      buffer.copyToChannel(c.audio, 0)
+      const s = ctx.createBufferSource()
+      s.buffer = buffer
+      s.connect(ctx.destination)
+      this.source = s
+      await new Promise<void>((r) => { s.onended = () => r(); s.start(); onLine(i, buffer.duration) })
+      check()
+      onDone(i)
+    }
+  }
+  private halt() {
+    if (this.source) { try { this.source.stop() } catch { /* schon zu Ende */ } this.source = null }
+    this.wake?.()
+  }
+  stop() { this.run++; this.halt(); this.set({ waiting: false }) }
 }
 
-/** Android-WebView kennt kein speechSynthesis, deshalb das native Plugin (tauri-plugin-tts). */
-function nativeSpeech(): SpeechProvider {
-  let run = 0
-  const list = async (lang: Lang): Promise<VoiceOption[]> => {
-    const r = await invoke<{ voices?: { id: string; name: string; language: string }[] }>('plugin:tts|get_voices', { payload: { language: lang } }).catch(() => ({ voices: [] }))
-    return (r.voices ?? []).map((v) => ({ id: v.id, label: v.name }))
-  }
-  return {
-    note: 'Stimmen dieses Geräts, kostenlos und offline. Nur zum Anhören, nicht für Veröffentlichungen.',
-    voices: list,
-    async speak(lines, lang, onLine, onDone) {
-      const mine = ++run
-      const { addPluginListener } = await import('@tauri-apps/api/core')
-      const waiting = new Map<string, (how: 'finish' | 'cancel' | 'error') => void>()
-      const early = new Map<string, 'finish' | 'cancel' | 'error'>()
-      let begin = () => {}
-      const offs = await Promise.all([
-        addPluginListener('tts', 'speech:start', () => begin()),
-        ...(['finish', 'cancel', 'error'] as const).map((how) => addPluginListener('tts', `speech:${how}`, (e: { id?: string }) => {
-          if (!e.id) return
-          const done = waiting.get(e.id)
-          if (done) done(how)
-          else early.set(e.id, how)
-        })),
-      ])
-      try {
-        const voices = await list(lang)
-        for (const [i, l] of lines.entries()) {
-          await wait(l.gapMs)
-          if (mine !== run) throw new Interrupted()
-          begin = () => { begin = () => {}; onLine(i) }
-          const { utteranceId: id } = await invoke<{ utteranceId?: string }>('plugin:tts|speak', {
-            payload: { text: l.text, language: lang === 'de' ? 'de-DE' : 'en-US', voiceId: l.voice ?? autoVoice(l.speaker, voices), rate: 1, pitch: l.voice ? 1 : 0.85 + (hash('p' + l.speaker) % 4) * 0.1, volume: 1, queueMode: 'flush' },
-          })
-          const how = id ? early.get(id) ?? (await new Promise<'finish' | 'cancel' | 'error'>((r) => waiting.set(id, r))) : 'error'
-          if (mine !== run || how === 'cancel') throw new Interrupted()
-          if (how === 'error') throw new Error('Die Stimme konnte nicht abgespielt werden.')
-          onDone(i)
-        }
-      } finally { offs.forEach((o) => void o.unregister()) }
-    },
-    stop: () => { run++; invoke('plugin:tts|stop').catch(() => {}) },
-  }
-}
-
-export async function findSpeech(): Promise<SpeechProvider | null> {
-  if (isNative && isAndroid) return nativeSpeech()
-  const tts = await capability<ClaudeTts>('tts')
-  if (tts) return previewSpeech(tts)
-  return typeof speechSynthesis === 'undefined' ? null : systemSpeech(speechSynthesis)
-}
+export const speech: SpeechProvider | null = typeof Worker === 'undefined' || typeof AudioContext === 'undefined' ? null : new LocalVoices()

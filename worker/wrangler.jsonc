@@ -8,14 +8,21 @@
   // Geheimnisse gehören nicht hierher, sondern nach: wrangler secret put <NAME>
   "secrets": { "required": ["ANTHROPIC_API_KEY", "ACCESS_CODES"] },
   "vars": {
-    // Günstiger, etwas weniger treffsicher: claude-sonnet-5-6
-    "AI_MODEL": "claude-opus-5-6",
+    // Ordnen und erfassen (Diktat, Bilder, Requisiten): klein und sehr günstig, weit unter 1 Cent pro Szene
+    "AI_MODEL": "claude-haiku-5-5",
+    // Selbst erfinden und umschreiben: braucht Sprachgefühl, etwa 3 Cent pro Szene
+    "AI_MODEL_WRITE": "claude-sonnet-5-6",
     // Leer = direkt zur Anthropic API. Hier ließe sich ein Cloudflare AI Gateway eintragen.
     "ANTHROPIC_BASE_URL": "",
     // Herkunft der App: iOS/macOS, Android und Entwicklung
     "ALLOWED_ORIGINS": "tauri://localhost,http://tauri.localhost,https://tauri.localhost,http://localhost:5173"
   },
+  // Storyboard-Bilder und Diktat. 10.000 Neuronen am Tag sind frei; im kostenlosen Workers-Tarif ist danach einfach Schluss.
+  "ai": { "binding": "AI" },
   // Schutz gegen Endlosschleifen und geteilte Zugangscodes, pro Person
-  "ratelimits": [{ "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 12, "period": 60 } }],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 12, "period": 60 } },
+    { "name": "LIMITER_FREE", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
+  ],
   "observability": { "enabled": true, "logs": { "enabled": true, "head_sampling_rate": 1 }, "traces": { "enabled": true, "head_sampling_rate": 0.1 } }
 }

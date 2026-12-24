@@ -6,7 +6,7 @@
   import type { Session } from '../state/session.svelte'
   import Icon from './Icon.svelte'
 
-  let { session, scene, index = $bindable(), label, onclose, onremove }: { session: Session; scene: string; index: number; label: (i: number) => string; onclose: () => void; onremove: () => void } = $props()
+  let { session, scene, index = $bindable(), label, busy, ondraw, onclose, onremove }: { session: Session; busy: string; ondraw?: (id: string) => void; scene: string; index: number; label: (i: number) => string; onclose: () => void; onremove: () => void } = $props()
 
   let dialog: HTMLDialogElement
   let pad: HTMLDivElement
@@ -21,7 +21,12 @@
   const WIDTH = { tusche: 3, marker: 18, weiss: 14 }
 
   onMount(() => { dialog.showModal() })
-  const change = (patch: Partial<Shot>) => { session.shots[scene]![index] = { ...shot, ...patch }; session.touch() }
+  const change = (patch: Partial<Shot>) => {
+    // Ändert sich der Inhalt, passt die alte Beschreibung fürs Bildmodell nicht mehr.
+    const stale = ['size', 'angle', 'figures', 'set', 'caption', 'exterior', 'night'].some((k) => k in patch)
+    session.shots[scene]![index] = { ...shot, ...(stale && { picture: undefined }), ...patch }
+    session.touch()
+  }
   const point = (e: PointerEvent): [number, number] => {
     const b = pad.getBoundingClientRect()
     return [Math.round(((e.clientX - b.left) / b.width) * 6400) / 10, Math.round(((e.clientY - b.top) / b.height) * 3600) / 10]
@@ -70,7 +75,7 @@
       const g = c.getContext('2d')!
       g.fillStyle = '#fff'; g.fillRect(0, 0, 1280, 720)
       g.drawImage(bmp, (1280 - bmp.width * k) / 2, (720 - bmp.height * k) / 2, bmp.width * k, bmp.height * k)
-      change({ image: c.toDataURL('image/jpeg', 0.82) })
+      change({ image: c.toDataURL('image/jpeg', 0.82), drawn: undefined })
     } catch { error = 'Dieses Bild lässt sich nicht lesen. Nimm JPG, PNG oder WebP.' }
   }
   function swap(d: -1 | 1) {
@@ -105,8 +110,9 @@
       <button class="btn" aria-pressed={tool === 'marker'} onclick={() => (tool = 'marker')}><Icon name="marker" size={18} />Marker</button>
       <button class="btn" aria-pressed={tool === 'weiss'} onclick={() => (tool = 'weiss')}>Deckweiß</button>
       <button class="icon" aria-label="Letzten Strich zurücknehmen" disabled={!shot.strokes.length} onclick={() => change({ strokes: shot.strokes.slice(0, -1) })}><Icon name="undo" /></button>
-      <label class="btn end"><Icon name="image" size={18} />{shot.image ? 'Bild tauschen' : 'Eigenes Bild'}<input class="sr" type="file" accept="image/*" onchange={pickImage} /></label>
-      {#if shot.image}<button class="btn" onclick={() => change({ image: undefined })}>Zurück zur Skizze</button>{/if}
+      {#if ondraw && (!shot.image || shot.drawn)}<button class="btn end" disabled={!!busy} onclick={() => ondraw(shot.id)}><Icon name="pen" size={18} />{busy || (shot.drawn ? 'Neu zeichnen lassen' : 'Zeichnen lassen')}</button>{/if}
+      <label class={['btn', { end: !ondraw || (shot.image && !shot.drawn) }]}><Icon name="image" size={18} />{shot.image ? 'Bild tauschen' : 'Eigenes Bild'}<input class="sr" type="file" accept="image/*" onchange={pickImage} /></label>
+      {#if shot.image}<button class="btn" onclick={() => change({ image: undefined, drawn: undefined })}>Zurück zur Skizze</button>{/if}
     </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if source.length}

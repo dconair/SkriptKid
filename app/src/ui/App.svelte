@@ -4,7 +4,7 @@
   import { sampleProject } from '../core/sample'
   import { el, type Project } from '../core/types'
   import { findAi, type AiProvider } from '../platform/ai'
-  import { findSpeech, type SpeechProvider } from '../platform/speech'
+  import { speech } from '../platform/speech'
   import { safeName, saveFile } from '../platform/files'
   import { isPreview } from '../platform/host'
   import { getSetting, listProjects, saveProject, setSetting } from '../state/db'
@@ -32,7 +32,6 @@
   let dialog = $state<'export' | 'settings' | null>(null)
   let playing = $state<string[] | null>(null)
   let ai = $state.raw<AiProvider | null | undefined>(undefined)
-  let speech = $state.raw<SpeechProvider | null>(null)
   let width = $state(typeof innerWidth === 'number' ? innerWidth : 1280)
   let keyboard = $state(false)
   const compact = $derived(width < 760)
@@ -60,7 +59,6 @@
 
   onMount(() => {
     loadAi()
-    void findSpeech().then((s) => { speech = s })
     void (async () => {
       try {
         const [list, last] = [await listProjects(), await getSetting<string>('last')]
@@ -148,8 +146,8 @@
       {#key view}
         <div class="view" {@attach reveal()}>
           {#if view === 'skript'}<Script session={s} {compact} onassist={describe} />
-          {:else if view === 'storyboard'}<Storyboard session={s} ai={ai ?? null} onplay={(ids) => (playing = ids)} />
-          {:else if view === 'auszuege'}<Lists session={s} onpick={toScene} />
+          {:else if view === 'storyboard'}<Storyboard session={s} ai={ai ?? null} onplay={(ids) => { speech?.unlock(); playing = ids }} onsettings={() => (dialog = 'settings')} />
+          {:else if view === 'auszuege'}<Lists session={s} {speech} onpick={toScene} />
           {:else}<Strips session={s} onpick={(x) => toScene(s.info.scenes.indexOf(x))} onnew={newScene} />{/if}
         </div>
       {/key}
@@ -157,11 +155,11 @@
 
     {#if view === 'skript' && (!narrow || sheet)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <aside class={["right", { sheet: narrow }]} tabindex="-1" aria-label="Szene und Claude" {@attach sheetFocus}
+      <aside class={["right", { sheet: narrow }]} tabindex="-1" aria-label="Szene und Schreiben" {@attach sheetFocus}
         onkeydown={(e) => { if (narrow && e.key === 'Escape') { e.preventDefault(); sheet = false } }}>
         <div class="switch">
           <button aria-pressed={side === 'bedarf'} onclick={() => (side = 'bedarf')}>Szene</button>
-          <button aria-pressed={side === 'claude'} onclick={() => (side = 'claude')}>Mit Claude schreiben</button>
+          <button aria-pressed={side === 'claude'} onclick={() => (side = 'claude')}>Schreiben</button>
           {#if narrow}<button class="icon" aria-label="Schließen" onclick={() => (sheet = false)}><Icon name="close" /></button>{/if}
         </div>
         <div class="body">

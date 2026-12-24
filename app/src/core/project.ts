@@ -26,6 +26,8 @@ const num = (v: unknown, min: number, max: number, or: number) => (typeof v === 
 const table = <T>(v: unknown, read: (x: unknown) => T): Record<string, T> =>
   Object.fromEntries((isRaw(v) ? Object.entries(v) : []).filter(([k]) => k !== '__proto__' && k.length < 200).map(([k, x]) => [k, read(x)]))
 
+const isImage = (v: unknown): v is string => typeof v === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]*$/.test(v)
+
 const readShot = (v: Raw): Shot => ({
   id: str(v.id, 60) || uid('s'),
   size: pick(SIZES.map((x) => x.id), v.size, 'halbnah'), angle: pick(ANGLES.map((x) => x.id), v.angle, 'normal'), move: pick(MOVES.map((x) => x.id), v.move, 'fest'),
@@ -34,7 +36,8 @@ const readShot = (v: Raw): Shot => ({
   exterior: v.exterior === true, night: v.night === true, caption: str(v.caption), covers: strs(v.covers, 400),
   strokes: raws(v.strokes, 5000).map((s): Stroke => ({ d: str(s.d, 100000), w: num(s.w, 0.5, 80, 3), tone: pick(['tusche', 'marker', 'weiss'], s.tone, 'tusche') })),
   ...(typeof v.seconds === 'number' && { seconds: num(v.seconds, 1, 120, 3) }),
-  ...(typeof v.image === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(v.image) && { image: v.image }),
+  ...(isImage(v.image) && { image: v.image, ...(v.drawn === true && { drawn: true }) }),
+  ...(str(v.picture, 900) && { picture: str(v.picture, 900) }),
 })
 
 /** Sicherungen können beschädigt oder fremd sein: Nur bekannte Felder mit gültigen Werten kommen herein. */
@@ -65,7 +68,7 @@ function readProjectFile(text: string): Project {
     scenes: table(p.scenes, (x): SceneMeta => { const m = isRaw(x) ? x : {}; return { props: strs(m.props), extras: strs(m.extras), silent: strs(m.silent), ...(str(m.synopsis) && { synopsis: str(m.synopsis) }) } }),
     cast: table(p.cast, (x): CastEntry => {
       const c = isRaw(x) ? x : {}
-      return { ...(str(c.voice, 300) && { voice: str(c.voice, 300) }), ...(HAIR.includes(c.hair as never) && { hair: c.hair as CastEntry['hair'] }), ...([0, 1, 2, 3].includes(c.tone as number) && { tone: c.tone as CastEntry['tone'] }) }
+      return { ...(str(c.voice, 300) && { voice: str(c.voice, 300) }), ...(HAIR.includes(c.hair as never) && { hair: c.hair as CastEntry['hair'] }), ...([0, 1, 2, 3].includes(c.tone as number) && { tone: c.tone as CastEntry['tone'] }), ...((c.pitch === 'hoch' || c.pitch === 'tief') && { pitch: c.pitch }), ...(str(c.about, 300) && { about: str(c.about, 300) }), ...(isImage(c.face) && { face: c.face }) }
     }),
   }
 }

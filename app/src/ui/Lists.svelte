@@ -2,15 +2,26 @@
   import { formatEighths } from '../core/layout'
   import { HAIR, shotSvg, type Hair, type Look } from '../core/sketch'
   import type { Shot } from '../core/types'
+  import { VOICES } from '../core/voices'
+  import type { SpeechProvider } from '../platform/speech'
   import type { Session } from '../state/session.svelte'
   import { reveal } from './motion'
 
-  let { session, onpick }: { session: Session; onpick: (index: number) => void } = $props()
+  let { session, speech, onpick }: { session: Session; speech: SpeechProvider | null; onpick: (index: number) => void } = $props()
   const b = $derived(session.info)
   const HAIR_LABEL: Record<Hair, string> = { kurz: 'Kurze Haare', lang: 'Lange Haare', dutt: 'Dutt', locken: 'Locken', kranz: 'Haarkranz', muetze: 'Mütze', bart: 'Bart' }
   const TONE = ['Weiß', 'Hellgrau', 'Mittelgrau', 'Dunkel']
   const portrait = (name: string): Shot => ({ id: name, size: 'gross', angle: 'normal', move: 'fest', figures: [{ name, x: 0.5, facing: 'kamera', pose: 'steht' }], set: [], exterior: true, night: false, caption: '', covers: [], strokes: [] })
   const set = (name: string, p: Partial<Look>) => { session.cast[name] = { ...session.cast[name], ...session.look(name), ...p }; session.touch() }
+  /** Neues Aussehen heißt neues Figurenbild, sonst zeichnet die KI weiter die alte Person. */
+  const about = (name: string, v: string) => { session.cast[name] = { ...session.cast[name], about: v.trim() || undefined, face: undefined }; session.touch() }
+  function voice(name: string, id: string) {
+    session.cast[name] = { ...session.cast[name], voice: id || undefined }
+    session.touch()
+    if (!id || !speech) return
+    speech.unlock()
+    void speech.speak([{ text: session.lang === 'de' ? `Ich bin ${name[0]}${name.slice(1).toLowerCase()}. So klinge ich.` : `I'm ${name[0]}${name.slice(1).toLowerCase()}. This is how I sound.`, voice: id, gapMs: 0 }], session.lang, () => {}, () => {}).catch(() => {})
+  }
   const place = (p: string) => ({ INT: 'Innen', EXT: 'Außen', 'INT/EXT': 'Beides' })[p] ?? p
 </script>
 
@@ -40,14 +51,16 @@
 
     {#if b.cast.length}
       <section>
-        <h2>So sehen sie im Storyboard aus</h2>
+        <h2>So sehen und klingen sie</h2>
         <ul class="people">
           {#each b.cast as c (c.name)}
             {const look = $derived(session.look(c.name))}
-            <li><div class="face">{@html shotSvg(portrait(c.name), { [c.name]: look })}</div>
+            <li><div class="face">{#if session.cast[c.name]?.face}<img src={session.cast[c.name]!.face} alt="" />{:else}{@html shotSvg(portrait(c.name), { [c.name]: look })}{/if}</div>
               <b>{c.name}</b>
               <select aria-label="Haare von {c.name}" value={look.hair} onchange={(e) => set(c.name, { hair: e.currentTarget.value as Hair })}>{#each HAIR as h (h)}<option value={h}>{HAIR_LABEL[h]}</option>{/each}</select>
-              <select aria-label="Kleidung von {c.name}" value={String(look.tone)} onchange={(e) => set(c.name, { tone: Number(e.currentTarget.value) as Look['tone'] })}>{#each TONE as t, i (t)}<option value={String(i)}>{t}</option>{/each}</select></li>
+              <select aria-label="Kleidung von {c.name}" value={String(look.tone)} onchange={(e) => set(c.name, { tone: Number(e.currentTarget.value) as Look['tone'] })}>{#each TONE as t, i (t)}<option value={String(i)}>{t}</option>{/each}</select>
+              <textarea rows="2" aria-label="Aussehen von {c.name}" placeholder="Alter, Haare, Kleidung" value={session.cast[c.name]?.about ?? ''} onchange={(e) => about(c.name, e.currentTarget.value)}></textarea>
+              {#if speech}<select aria-label="Stimme von {c.name}" value={session.cast[c.name]?.voice ?? ''} onchange={(e) => voice(c.name, e.currentTarget.value)}><option value="">Stimme automatisch</option>{#each VOICES as v (v.id)}<option value={v.id}>{v.label}</option>{/each}</select>{/if}</li>
           {/each}
         </ul>
       </section>
@@ -102,6 +115,7 @@
   .people li { display: grid; gap: 6px; }
   .face { background: #fff; aspect-ratio: 16 / 10; overflow: hidden; }
   .face :global(svg) { width: 100%; height: 100%; }
+  .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 48px; max-width: 1000px; }
   @media (max-width: 760px) { .wrap { padding: 18px 14px 80px; } h1 { font-size: 28px; } }
 </style>

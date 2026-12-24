@@ -42,11 +42,11 @@
     <label class="check"><input type="checkbox" checked={session.sceneNumbers} onchange={(e) => { session.sceneNumbers = e.currentTarget.checked; session.applyOptions(); session.refresh() }} /> Szenennummern am Rand drucken</label>
   </div>
   <form onsubmit={connect}>
-    <h3>Claude</h3>
+    <h3>Euer Server</h3>
     <p class="quiet">{aiLabel}</p>
     <label><span class="label">Adresse eures Servers</span><input type="url" bind:value={url} placeholder="https://" autocomplete="off" /></label>
     <label><span class="label">Zugangscode</span><input type="password" bind:value={token} autocomplete="off" /></label>
-    <p class="quiet">Der Server ist der Worker aus dem Ordner „worker“. Trag hier nie den API-Schlüssel ein, sondern den Zugangscode, den ihr selbst vergebt. Beim Schreiben mit Claude geht der Text der Szene an Anthropic.</p>
+    <p class="quiet">Er verbindet die App mit Claude und zeichnet die Storyboard-Bilder. Trag hier den Zugangscode ein, den ihr selbst vergebt, nie den API-Schlüssel. Texte für Claude gehen an Anthropic, Bilder und Diktat an Cloudflare. Euer Server speichert davon nichts.</p>
     {#if note}<p role="status"><b>{note}</b></p>{/if}
     <div class="row"><button class="btn main" disabled={!url.trim() || !token.trim()}>Verbinden</button>{#if hasConnection}<button type="button" class="btn" onclick={disconnect}>Trennen</button>{/if}</div>
   </form>

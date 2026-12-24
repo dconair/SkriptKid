@@ -1,0 +1,70 @@
+/** Mikrofonton für die Spracherkennung: auf 16 kHz bringen, an Sprechpausen teilen, als WAV verpacken. */
+export const RATE = 16000
+
+export function resample(input: Float32Array, from: number): Float32Array {
+  if (from === RATE) return input
+  const step = from / RATE
+  const out = new Float32Array(Math.floor(input.length / step))
+  for (let i = 0; i < out.length; i++) {
+    // Mittelwert über das Fenster genügt als Tiefpass für Sprache.
+    const a = Math.floor(i * step), b = Math.max(a + 1, Math.floor((i + 1) * step))
+    let sum = 0
+    for (let k = a; k < b; k++) sum += input[k]!
+    out[i] = sum / (b - a)
+  }
+  return out
+}
+
+const FRAME = 480
+const QUIET = 0.65 * RATE
+const MIN = 3 * RATE
+const MAX = 27 * RATE
+
+/** Sammelt Ton und gibt ein Stück heraus, sobald nach mindestens drei Sekunden eine Pause kommt. */
+export class Chunker {
+  private buf: Float32Array[] = []
+  private size = 0
+  private rest = new Float32Array(0)
+  private quiet = 0
+  private voiced = 0
+  private floor = 0.004
+  constructor(private out: (chunk: Float32Array) => void) {}
+
+  push(samples: Float32Array) {
+    const all = new Float32Array(this.rest.length + samples.length)
+    all.set(this.rest); all.set(samples, this.rest.length)
+    let at = 0
+    for (; at + FRAME <= all.length; at += FRAME) this.frame(all.slice(at, at + FRAME))
+    this.rest = all.slice(at)
+  }
+  private frame(f: Float32Array) {
+    let sum = 0
+    for (const x of f) sum += x * x
+    const loud = Math.sqrt(sum / f.length)
+    // Grundrauschen langsam mitlernen, damit auch ein lauter Raum Pausen hat
+    this.floor = loud < this.floor ? loud * 0.5 + this.floor * 0.5 : Math.min(0.03, this.floor * 1.002)
+    const speech = loud > Math.max(0.006, this.floor * 3)
+    if (speech) { this.voiced += FRAME; this.quiet = 0 } else this.quiet += FRAME
+    // Stille vor dem ersten Wort nicht mitschicken, nur einen kurzen Vorlauf behalten.
+    if (!this.voiced && this.size > 0.3 * RATE) { this.size -= this.buf.shift()!.length }
+    this.buf.push(f); this.size += FRAME
+    if (this.voiced && ((this.quiet >= QUIET && this.size >= MIN) || this.size >= MAX)) this.flush()
+  }
+  /** Gibt den Rest heraus, wenn jemand darin gesprochen hat. */
+  flush() {
+    const heard = this.voiced > 0.12 * RATE
+    if (heard) { const c = new Float32Array(this.size); let at = 0; for (const b of this.buf) { c.set(b, at); at += b.length }; this.out(c) }
+    this.buf = []; this.size = this.quiet = this.voiced = 0
+  }
+}
+
+export function wav(samples: Float32Array): Uint8Array<ArrayBuffer> {
+  const bytes = new ArrayBuffer(44 + samples.length * 2)
+  const v = new DataView(bytes)
+  const word = (at: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)) }
+  word(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); word(8, 'WAVEfmt '); v.setUint32(16, 16, true)
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true)
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, 'data'); v.setUint32(40, samples.length * 2, true)
+  samples.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true))
+  return new Uint8Array(bytes)
+}

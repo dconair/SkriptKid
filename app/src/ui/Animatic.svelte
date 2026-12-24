@@ -3,7 +3,8 @@
   import gsap from 'gsap'
   import { shotSvg } from '../core/sketch'
   import { clock, timeline, type Beat } from '../core/timing'
-  import { Interrupted, type SpeechProvider, type VoiceOption } from '../platform/speech'
+  import { castVoices, VOICES } from '../core/voices'
+  import { Interrupted, type SpeechProvider, type SpeechStatus } from '../platform/speech'
   import type { Session } from '../state/session.svelte'
   import Icon from './Icon.svelte'
   import { cameraMove } from './motion'
@@ -35,7 +36,7 @@
   let caption = $state<{ who: string; text: string } | null>(null)
   let voiceOn = $state(true)
   let showVoices = $state(false)
-  let voices = $state.raw<VoiceOption[]>([])
+  let status = $state.raw<SpeechStatus>({ loading: false, share: 0, waiting: false })
   let note = $state('')
   let run = 0
   let raf = 0
@@ -45,10 +46,16 @@
 
   onMount(() => {
     dialog.showModal()
-    void speech?.voices(session.lang).then((v) => { voices = v })
+    // Einmal vergeben, bleibt die Stimme bei der Figur, auch wenn später jemand dazukommt.
+    const given = castVoices([...new Set([...session.info.cast.map((c) => c.name), ...people])], session.cast)
+    for (const [n, voice] of Object.entries(given)) if (session.cast[n]?.voice !== voice) { session.cast[n] = { ...session.cast[n], voice }; session.touch() }
+    const off = speech?.watch((s) => { status = s })
+    speech?.prepare(steps.flatMap((s) => (s.beat.kind === 'line' ? [{ text: s.beat.line.text, voice: voiceOf(s.beat.line.character) }] : [])), session.lang)
     void play(0)
-    return () => { halt() }
+    return () => { off?.(); halt() }
   })
+
+  const voiceOf = (name: string) => session.cast[name]?.voice ?? VOICES[0]!.id
 
   function track(step: Step) {
     cancelAnimationFrame(raf)
@@ -91,16 +98,15 @@
         const b = queue[k]!.beat
         if (b.kind === 'line') { group.push({ at: k, gap }); gap = 0 } else { if (gap + b.seconds > GAP) break; gap += b.seconds }
       }
-      const began = new Map<number, number>()
       if (first) { show(step); playing = true }
       first = false
       let done = i
       try {
         await speech.speak(
-          group.map(({ at, gap: g }) => { const b = queue[at]!.beat as Extract<Beat, { kind: 'line' }>; return { text: b.line.text, speaker: b.line.character, voice: session.cast[b.line.character]?.voice || undefined, gapMs: g * 1000 } }),
+          group.map(({ at, gap: g }) => { const b = queue[at]!.beat as Extract<Beat, { kind: 'line' }>; return { text: b.line.text, voice: voiceOf(b.line.character), gapMs: g * 1000 } }),
           session.lang,
-          (n) => { if (mine !== run) return; const at = group[n]!.at; began.set(n, performance.now()); show(queue[at]!); playing = true },
-          (n) => { done = group[n]!.at + 1; const t = began.get(n); const b = queue[group[n]!.at]!.beat; if (t && b.kind === 'line') measured.set(b.line.elementId, Math.max(0.3, (performance.now() - t) / 1000)) },
+          (n, seconds) => { if (mine !== run) return; const at = group[n]!.at; const s = queue[at]!; if (s.beat.kind === 'line') measured.set(s.beat.line.elementId, seconds); show({ ...s, seconds }); playing = true },
+          (n) => { done = group[n]!.at + 1 },
         )
         i = k
       } catch (e) {
@@ -129,14 +135,15 @@
     if (e.key === 'ArrowRight') jump(index + 1)
   }
   function assign(name: string, id: string) {
-    session.cast[name] = { ...session.cast[name], voice: id || undefined }
+    session.cast[name] = { ...session.cast[name], voice: id }
     session.touch()
     session.elements.forEach((e) => measured.delete(e.id))
   }
   async function sample(name: string) {
+    speech?.unlock()
     stop()
     const l = steps.find((s) => s.beat.kind === 'line' && s.beat.line.character === name)?.beat
-    if (l?.kind === 'line') await speech?.speak([{ text: l.line.text, speaker: name, voice: session.cast[name]?.voice || undefined, gapMs: 0 }], session.lang, () => {}, () => {}).catch((e) => { if (!(e instanceof Interrupted)) note = (e as Error).message })
+    if (l?.kind === 'line') await speech?.speak([{ text: l.line.text, voice: voiceOf(name), gapMs: 0 }], session.lang, () => {}, () => {}).catch((e) => { if (!(e instanceof Interrupted)) note = (e as Error).message })
   }
 </script>
 
@@ -156,7 +163,7 @@
     <div class="controls">
       <button class="icon" aria-label="Voriges Bild" onclick={() => jump(index - 1)}><Icon name="left" /></button>
       <!-- svelte-ignore a11y_autofocus -->
-      <button class="icon play" autofocus aria-label={playing ? 'Anhalten' : 'Abspielen'} onclick={() => (playing ? stop() : play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)))}><Icon name={playing ? 'stop' : 'play'} /></button>
+      <button class="icon play" autofocus aria-label={playing ? 'Anhalten' : 'Abspielen'} onclick={() => { speech?.unlock(); if (playing) stop(); else void play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)) }}><Icon name={playing ? 'stop' : 'play'} /></button>
       <button class="icon" aria-label="Nächstes Bild" onclick={() => jump(index + 1)}><Icon name="right" /></button>
       <span class="time">{clock(pos)} / {clock(line.seconds)}</span>
       {#if speech}
@@ -165,16 +172,17 @@
       {/if}
       <button class="icon end" aria-label="Schließen" onclick={() => dialog.close()}><Icon name="close" /></button>
     </div>
+    {#if voiceOn && status.loading}<p class="note" role="status">Stimmen werden geladen, {Math.round(status.share * 100)} %</p>{:else if voiceOn && status.waiting}<p class="note" role="status">Die nächste Zeile wird gerade eingesprochen …</p>{/if}
     {#if note}<p class="note" role="alert">{note}</p>{/if}
     {#if !speech}<p class="note">In dieser Ansicht gibt es keine Stimmen. Das Animatic läuft mit geschätzter Dauer und Untertiteln.</p>{/if}
     {#if showVoices}
       <div class="voices">
         {#each people as n (n)}
           <div><label for="v-{n}">{n}</label>
-            <select id="v-{n}" value={session.cast[n]?.voice ?? ''} onchange={(e) => assign(n, e.currentTarget.value)}><option value="">Automatisch</option>{#each voices as v, i (i)}<option value={v.id}>{v.label}</option>{/each}</select>
+            <select id="v-{n}" value={voiceOf(n)} onchange={(e) => assign(n, e.currentTarget.value)}>{#each VOICES as v (v.id)}<option value={v.id}>{v.label}</option>{/each}</select>
             <button class="icon" aria-label="{n} anhören" onclick={() => sample(n)}><Icon name="play" size={18} /></button></div>
         {/each}
-        <p class="note">{voices.length ? speech?.note : 'Auf diesem Gerät ist keine Stimme in der Skriptsprache installiert.'}</p>
+        <p class="note">Künstlich erzeugte Stimmen (Supertonic 3). Sie rechnen auf deinem Gerät, sprechen Deutsch und Englisch und kosten nichts.</p>
       </div>
     {/if}
   </div>

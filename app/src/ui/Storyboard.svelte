@@ -7,15 +7,16 @@
   import { clock, timeline } from '../core/timing'
   import { textOf, uid, type Shot } from '../core/types'
   import { AiError, type AiProvider } from '../platform/ai'
+  import { drawShots } from '../state/draw'
   import type { Session } from '../state/session.svelte'
   import Icon from './Icon.svelte'
   import { reveal } from './motion'
   import ShotEditor from './ShotEditor.svelte'
 
-  let { session, ai, onplay }: { session: Session; ai: AiProvider | null; onplay: (sceneIds: string[]) => void } = $props()
+  let { session, ai, onplay, onsettings }: { session: Session; ai: AiProvider | null; onplay: (sceneIds: string[]) => void; onsettings: () => void } = $props()
 
   let open = $state<{ scene: string; index: number } | null>(null)
-  let busy = $state<{ scene: string; ctl: AbortController } | null>(null)
+  let busy = $state<{ scene: string; ctl: AbortController; text: string } | null>(null)
   let error = $state<{ scene: string; text: string } | null>(null)
   /** `after`: Stand direkt nach der Änderung. Wurde seither gezeichnet, verfällt das Angebot. */
   let undo = $state.raw<{ scene: string; text: string; after: string | null; run: () => void } | null>(null)
@@ -46,13 +47,26 @@
   async function ask(s: SceneInfo) {
     if (!ai) return
     const ctl = new AbortController()
-    busy = { scene: s.id, ctl }; error = null
+    busy = { scene: s.id, ctl, text: 'Claude löst die Szene auf …' }; error = null
     const body = session.elements.slice(s.from + 1, s.to).filter((e) => e.type !== 'note' && textOf(e).trim())
     try {
       const r = await ai.run('shots', { lang: session.lang, instruction: '', title: session.title, heading: s.title, characters: s.speaking.concat(s.silent), elements: body.map((e) => ({ type: e.type, text: textOf(e) })) }, ctl.signal)
       if (ctl.signal.aborted) return
       put(s.id, toShots(r.shots, body.map((e) => e.id), { exterior: s.heading.place === 'EXT', night: s.tone.endsWith('nacht') }), `Szene ${s.number} neu aufgelöst`)
     } catch (e) { if (!(e instanceof AiError && e.cancelled)) error = { scene: s.id, text: (e as Error).message } } finally { if (busy?.ctl === ctl) busy = null }
+  }
+
+  const plain = (list: Shot[]) => list.filter((x) => !x.image)
+  /** Zeichnet alle Bilder ohne Zeichnung; sind schon alle da, entstehen die gezeichneten neu. */
+  async function draw(s: SceneInfo, ids?: string[]) {
+    if (!ai?.draw) { onsettings(); return }
+    const shots = session.shots[s.id] ?? []
+    const open = plain(shots)
+    const ctl = new AbortController()
+    busy = { scene: s.id, ctl, text: 'Einen Moment …' }; error = null
+    try {
+      await drawShots(session, ai, s.id, ids ?? (open.length ? open : shots.filter((x) => x.drawn)).map((x) => x.id), ctl.signal, (text) => { if (busy?.ctl === ctl) busy.text = text })
+    } catch (e) { if (!ctl.signal.aborted && !(e instanceof AiError && e.cancelled)) error = { scene: s.id, text: (e as Error).message } } finally { if (busy?.ctl === ctl) busy = null }
   }
 
   function add(s: SceneInfo) {
@@ -107,9 +121,10 @@
       {/if}
       <div class="tools">
         {#if busy?.scene === s.id}
-          <button class="btn" onclick={() => busy?.ctl.abort()}><Icon name="stop" size={18} />Abbrechen</button><p class="quiet" role="status">Claude löst die Szene auf …</p>
+          <button class="btn" onclick={() => busy?.ctl.abort()}><Icon name="stop" size={18} />Abbrechen</button><p class="quiet" role="status">{busy.text}</p>
         {:else}
           {#if !shots.length}<button class="btn main" onclick={() => derive(s)}>Bilder aus dem Skript ableiten</button>{/if}
+          {#if shots.length}<button class={['btn', { main: plain(shots).length }]} disabled={!!busy} onclick={() => draw(s)}><Icon name="pen" size={18} />{plain(shots).length ? 'Bilder zeichnen lassen' : 'Neu zeichnen lassen'}</button>{/if}
           {#if ai}<button class="btn" disabled={!!busy} onclick={() => ask(s)}>{shots.length ? 'Mit Claude neu auflösen' : 'Mit Claude auflösen'}</button>{/if}
           <button class="btn" onclick={() => add(s)}><Icon name="plus" size={18} />Bild</button>
           {#if shots.length && cov.uncovered.length}<p class="quiet">{cov.uncovered.length} {cov.uncovered.length === 1 ? 'Skriptstelle' : 'Skriptstellen'} noch ohne Bild</p>{/if}
@@ -128,7 +143,7 @@
 
 {#if open && session.shots[open.scene]?.[open.index]}
   {const s = $derived(session.info.scenes.find((x) => x.id === open!.scene))}
-  <ShotEditor {session} scene={open.scene} bind:index={open.index} label={(i) => `${s?.number ?? ''}${shotLetter(i)}`} onclose={() => (open = null)} onremove={() => remove(open!.scene, open!.index)} />
+  <ShotEditor {session} busy={busy?.text ?? ''} ondraw={ai?.draw && s ? (id) => draw(s, [id]) : undefined} scene={open.scene} bind:index={open.index} label={(i) => `${s?.number ?? ''}${shotLetter(i)}`} onclose={() => (open = null)} onremove={() => remove(open!.scene, open!.index)} />
 {/if}
 
 <style>

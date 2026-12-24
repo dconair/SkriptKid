@@ -65,8 +65,12 @@ export interface Shot {
   seconds?: number
   /** Eigene Zeichnung über der Skizze. */
   strokes: Stroke[]
-  /** Eigenes Bild (Data-URL) ersetzt die Skizze. */
+  /** Bild (Data-URL) ersetzt die Skizze. */
   image?: string
+  /** Das Bild hat die KI gezeichnet. Eigene Bilder überschreibt sie nie. */
+  drawn?: boolean
+  /** Englische Beschreibung fürs Bildmodell; verfällt, wenn sich das Bild inhaltlich ändert */
+  picture?: string
 }
 
 export interface CastEntry {
@@ -74,6 +78,12 @@ export interface CastEntry {
   /** Aussehen im Storyboard; ohne Angabe aus dem Namen abgeleitet */
   hair?: 'kurz' | 'lang' | 'dutt' | 'locken' | 'kranz' | 'muetze' | 'bart'
   tone?: 0 | 1 | 2 | 3
+  /** Stimmlage, falls keine Stimme gewählt ist */
+  pitch?: 'hoch' | 'tief'
+  /** Aussehen und Art in Worten, Grundlage für gezeichnete Bilder */
+  about?: string
+  /** Gezeichnetes Figurenbild (Data-URL) als Vorlage, damit die Person überall gleich aussieht */
+  face?: string
 }
 
 export interface SceneMeta {

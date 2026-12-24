@@ -1,4 +1,6 @@
+import { Chunker, resample, wav } from '../core/listen'
 import type { Lang } from '../core/types'
+import type { AiProvider } from './ai'
 import { capability } from './host'
 
 interface ClaudeDictation {
@@ -8,16 +10,15 @@ interface ClaudeDictation {
   onFinal(h: (e: { text: string }) => void): () => void
   onState(h: (e: { state: string; reason?: string }) => void): () => void
 }
+interface Listener { text(final: string): void; partial(guess: string): void; active(on: boolean): void; error(message: string): void }
 export interface Dictation {
-  start(lang: Lang): void
+  /** `names` hilft der Erkennung bei Eigennamen. */
+  start(lang: Lang, names: string[]): void
   stop(): void
-  listen(h: { text(final: string): void; partial(guess: string): void; active(on: boolean): void; error(message: string): void }): () => void
+  listen(h: Listener): () => void
 }
 
-/** Eigene Mikrofontaste nur dort, wo sie zuverlässig ist. Auf Telefonen diktiert man über die Taste der Tastatur. */
-export async function findDictation(): Promise<Dictation | null> {
-  const d = await capability<ClaudeDictation>('dictation')
-  if (!d) return null
+function previewDictation(d: ClaudeDictation): Dictation {
   let fail: (m: string) => void = () => {}
   return {
     start(lang) {
@@ -33,4 +34,53 @@ export async function findDictation(): Promise<Dictation | null> {
       return () => offs.forEach((o) => o())
     },
   }
+}
+
+/** Nimmt auf und schickt den Ton in Sprechpausen an euren Server. Der Text wächst beim Sprechen mit. */
+function serverDictation(hear: NonNullable<AiProvider['listen']>): Dictation {
+  let h: Listener = { text() {}, partial() {}, active() {}, error() {} }
+  let end: (() => void) | null = null
+  let pending = 0
+  const start = async (lang: Lang, names: string[]) => {
+    end?.()
+    let live = true
+    let close = () => {}
+    end = () => { live = false; end = null; close(); h.active(false) }
+    h.active(true)
+    try {
+      const session = (navigator as { audioSession?: { type: string } }).audioSession
+      if (session) session.type = 'play-and-record'
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+      const ctx = new AudioContext()
+      close = () => { stream.getTracks().forEach((t) => t.stop()); void ctx.close() }
+      if (!live) { close(); return }
+      await ctx.audioWorklet.addModule(new URL('recorder.js', document.baseURI).href)
+      let queue: Promise<unknown> = Promise.resolve()
+      const chunker = new Chunker((c) => {
+        pending++
+        h.partial('…')
+        const sent = hear(wav(c), lang, names)
+        sent.catch(() => {})
+        // Antworten in Sprechreihenfolge einsetzen, auch wenn eine spätere schneller ist
+        queue = queue.then(() => sent).then((t) => { if (t) h.text(' ' + t) }, (e: Error) => { h.error(e.message); end?.() }).finally(() => { if (!--pending) h.partial('') })
+      })
+      const node = new AudioWorkletNode(ctx, 'recorder')
+      node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => { if (live) chunker.push(resample(data, ctx.sampleRate)) }
+      ctx.createMediaStreamSource(stream).connect(node)
+      const shut = close
+      close = () => { chunker.flush(); shut(); if (session) session.type = 'auto' }
+    } catch (e) {
+      const name = (e as DOMException).name
+      h.error(name === 'NotAllowedError' ? 'Das Mikrofon ist gesperrt. Erlaube es SkriptKid in den Systemeinstellungen.' : name === 'NotFoundError' ? 'Kein Mikrofon gefunden.' : 'Die Aufnahme lässt sich nicht starten.')
+      end?.()
+    }
+  }
+  return { start: (lang, names) => void start(lang, names), stop: () => end?.(), listen(x) { h = x; return () => { h = { text() {}, partial() {}, active() {}, error() {} } } } }
+}
+
+/** Ohne Server bleibt die Mikrofontaste der Tastatur, sie schreibt in dasselbe Feld. */
+export async function findDictation(ai: AiProvider | null): Promise<Dictation | null> {
+  const d = await capability<ClaudeDictation>('dictation')
+  if (d) return previewDictation(d)
+  return ai?.listen && typeof navigator.mediaDevices?.getUserMedia === 'function' ? serverDictation(ai.listen) : null
 }

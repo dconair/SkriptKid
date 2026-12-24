@@ -1,0 +1,173 @@
+name: App bauen
+
+# Baut bei jedem Push die Apps für macOS, iPhone/iPad und Android. Das Repo ist öffentlich,
+# deshalb sind die Standard-Runner von GitHub kostenlos, auch die mit macOS.
+# Die fertigen Dateien hängen unten auf der Seite des jeweiligen Laufs unter „Artifacts“.
+on:
+  push:
+    branches: [main, 'claudette/**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: '0'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm ci --prefix worker
+      - run: npm run worker:check
+      - run: npm run worker:test
+
+  stimmen:
+    name: Stimmen vorbereiten
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: app/public/voices
+          key: stimmen-${{ hashFiles('app/scripts/voices.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install --quiet onnx numpy
+          python3 app/scripts/voices.py
+      - uses: actions/upload-artifact@v7
+        with: { name: stimmen, path: app/public/voices, retention-days: 1, compression-level: 0, if-no-files-found: error }
+
+  mac:
+    name: macOS
+    needs: stimmen
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: stimmen, path: app/public/voices }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      # Ad-hoc signiert, ohne Apple-Konto. Beim ersten Start einmal unter
+      # „Datenschutz & Sicherheit“ freigeben.
+      - name: DMG bauen (Apple-Chip und Intel)
+        working-directory: app
+        env: { APPLE_SIGNING_IDENTITY: '-' }
+        run: npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg
+      - name: Paket prüfen
+        run: |
+          APP="$(find app/src-tauri/target/universal-apple-darwin/release/bundle/macos -name '*.app' | head -1)"
+          codesign --verify --deep --strict "$APP"
+          lipo -info "$APP/Contents/MacOS/"*
+          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"
+      - uses: actions/upload-artifact@v7
+        with: { name: SkriptKid-macOS, path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg, compression-level: 0, if-no-files-found: error }
+
+  ios:
+    name: iPhone und iPad
+    needs: stimmen
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: stimmen, path: app/public/voices }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      # Unsignierte IPA wie bei Frames: Sideloadly oder AltStore signieren sie mit der eigenen Apple-ID.
+      - name: IPA bauen, unsigniert
+        working-directory: app
+        run: |
+          npm run tauri -- ios init --ci
+          npm run tauri -- icon src-tauri/icons/icon.png
+          npm run tauri -- ios build --ci --target aarch64 --no-sign
+      - name: Paket prüfen
+        run: |
+          IPA="$(find app/src-tauri/gen/apple/build -name '*.ipa' | head -1)"
+          test -n "$IPA"
+          mkdir pruefen && unzip -q "$IPA" -d pruefen
+          PLIST="$(find pruefen/Payload -maxdepth 2 -name Info.plist | head -1)"
+          plutil -extract NSMicrophoneUsageDescription raw "$PLIST"
+          plutil -extract MinimumOSVersion raw "$PLIST"
+          cp "$IPA" SkriptKid-iOS-unsigniert.ipa
+      - uses: actions/upload-artifact@v7
+        with: { name: SkriptKid-iOS-unsigniert, path: SkriptKid-iOS-unsigniert.ipa, compression-level: 0, if-no-files-found: error }
+
+  android:
+    name: Android
+    needs: stimmen
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: stimmen, path: app/public/voices }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      - name: APK bauen
+        working-directory: app
+        run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          npm run tauri -- android init --ci
+          npm run tauri -- icon src-tauri/icons/icon.png
+          node scripts/android.mjs
+          npm run tauri -- android build --ci --apk --target aarch64
+      # Mit eigenem Schlüssel lassen sich Updates über die alte Fassung installieren. Ohne ihn entsteht
+      # eine Testfassung, die Android nur nach dem Löschen der vorigen annimmt.
+      - name: Signieren
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SKRIPTKID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SKRIPTKID_KEYSTORE_PASSWORD }}
+        run: |
+          APK="$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release-unsigned.apk' | head -1)"
+          test -n "$APK"
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/*/ | grep -v rc | sort -V | tail -1)"
+          KEY="$(mktemp -u)"
+          trap 'rm -f "$KEY"' EXIT
+          NAME=SkriptKid-Android.apk
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEY"
+          else
+            echo "::notice::Kein eigener Signierschlüssel hinterlegt, es entsteht eine Testfassung."
+            export KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias skriptkid -keyalg RSA -keysize 2048 -validity 3650 -dname CN=SkriptKid-Test -storepass:env KEYSTORE_PASSWORD
+            NAME=SkriptKid-Android-Test.apk
+          fi
+          "${TOOLS}zipalign" -P 16 -f 4 "$APK" ausgerichtet.apk
+          "${TOOLS}apksigner" sign --ks "$KEY" --ks-type PKCS12 --ks-key-alias skriptkid --ks-pass env:KEYSTORE_PASSWORD --out "$NAME" ausgerichtet.apk
+          "${TOOLS}apksigner" verify --print-certs "$NAME" | head -2
+          "${TOOLS}aapt2" dump permissions "$NAME" | grep RECORD_AUDIO
+      - uses: actions/upload-artifact@v7
+        with: { name: SkriptKid-Android, path: SkriptKid-Android*.apk, compression-level: 0, if-no-files-found: error }

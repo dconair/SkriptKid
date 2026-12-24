@@ -2,6 +2,7 @@ import { EditorState, TextSelection, type Transaction } from 'prosemirror-state'
 import { closeHistory, redo, redoDepth, undo, undoDepth } from 'prosemirror-history'
 import type { EditorView } from 'prosemirror-view'
 import { breakdown, emptyMeta, type Breakdown, type SceneInfo } from '../core/breakdown'
+import type { SceneDraft } from '../core/draft'
 import type { Layout } from '../core/layout'
 import { lookOf, type Look } from '../core/sketch'
 import { textOf, type CastEntry, type ElementType, type FormatId, type Lang, type Project, type SceneMeta, type ScriptElement, type Shot } from '../core/types'
@@ -152,17 +153,27 @@ export class Session {
     this.refresh()
   }
 
-  /** Neue Szene hinter der aktuellen einsetzen */
-  insertScene(elements: ScriptElement[], meta: SceneMeta, shots: Shot[]) {
+  /**
+   * Fertige Szenen hinter der aktuellen einsetzen, in einem Schritt rücknehmbar.
+   * Ohne genannten Ort (`join`) geht die erste in der aktuellen Szene weiter.
+   */
+  insertScenes(drafts: SceneDraft[], join = false) {
     this.info = breakdown(this.project(), this.layout)
-    const at = this.scene ? this.scene.to : this.elements.length
-    const id = elements[0]!.id
-    this.scenes[id] = meta
-    if (shots.length) this.shots[id] = shots
+    const cur = this.scene
+    const at = cur ? cur.to : this.elements.length
+    const elements = drafts.flatMap((d, i) => (i === 0 && join && cur ? d.elements.slice(1) : d.elements))
+    drafts.forEach((d, i) => {
+      const id = i === 0 && join && cur ? cur.id : d.elements[0]!.id
+      const old = this.scenes[id]
+      const merge = (a: string[] = [], b: string[]) => [...a, ...b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))]
+      this.scenes[id] = old ? { ...old, props: merge(old.props, d.meta.props), extras: merge(old.extras, d.meta.extras), silent: merge(old.silent, d.meta.silent) } : d.meta
+      if (d.shots.length) this.shots[id] = [...(this.shots[id] ?? []), ...d.shots]
+    })
+    if (!elements.length) return
     this.highlight(elements)
     this.dispatch(closeHistory(insertElements(this.editor, elements, at)).setMeta(pageKey, this.options()))
     this.refresh()
-    this.goTo(this.elements.findIndex((e) => e.id === id), false)
+    this.goTo(this.elements.findIndex((e) => e.id === elements[0]!.id), false)
   }
 
   replace(from: number, to: number, elements: ScriptElement[]) {

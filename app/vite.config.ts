@@ -5,7 +5,8 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 export default defineConfig({
   base: './',
   plugins: [svelte()],
-  build: { target: ['es2022', 'safari16', 'chrome111'], chunkSizeWarningLimit: 900 },
+  worker: { format: 'es' },
+  build: { target: ['es2022', 'safari16.4', 'chrome111'], chunkSizeWarningLimit: 900 },
   server: { port: 5173, strictPort: true },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },
 })

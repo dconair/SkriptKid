@@ -1,28 +1,25 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy } from 'svelte'
   import type { AiRequest, AiRewrite, AiScene } from '../../../shared/ai'
-  import { toElements, toSceneDraft, type SceneDraft } from '../core/draft'
+  import { learnPeople, toElements, toSceneDraft, type SceneDraft } from '../core/draft'
   import { shotSvg } from '../core/sketch'
   import { textOf, type ScriptElement } from '../core/types'
   import { AiError, type AiProvider } from '../platform/ai'
-  import { findDictation, type Dictation } from '../platform/dictation'
   import type { Session } from '../state/session.svelte'
   import Icon from './Icon.svelte'
   import { reveal } from './motion'
+  import Speak from './Speak.svelte'
 
   let { session, ai, ondone, onsettings }: { session: Session; ai: AiProvider | null | undefined; ondone: () => void; onsettings: () => void } = $props()
 
-  let mode = $state<'neu' | 'stelle'>('neu')
+  let mode = $state<'sprechen' | 'neu' | 'stelle'>('sprechen')
   let text = $state('')
-  let guess = $state('')
   let wish = $state('')
   let busy = $state<AbortController | null>(null)
   let seconds = $state(0)
   let error = $state('')
   let result = $state.raw<{ ai: AiScene; draft: SceneDraft } | null>(null)
   let variants = $state.raw<{ from: number; to: number; ids: string; list: AiRewrite['variants'] } | null>(null)
-  let mic = $state<Dictation | null>(null)
-  let listening = $state(false)
 
   /** Ausgewählte Absätze, sonst der Absatz an der Schreibmarke */
   const range = $derived.by(() => {
@@ -41,20 +38,10 @@
   const passage = $derived(session.elements.slice(range.from, range.to).filter((e) => e.type !== 'scene' && textOf(e).trim()))
   const known = $derived(new Set(session.info.cast.map((c) => c.name)))
 
-  onMount(() => {
-    let off = () => {}
-    void findDictation().then((d) => {
-      mic = d
-      off = d?.listen({
-        text: (t) => { text = text ? text + t : t.trimStart() }, partial: (t) => { guess = t },
-        active: (on) => { listening = on }, error: (m) => { error = m },
-      }) ?? off
-    })
-    return () => { off(); mic?.stop(); busy?.abort() }
-  })
+  onDestroy(() => busy?.abort())
 
-  function context(): Pick<AiRequest, 'lang' | 'title' | 'characters' | 'locations'> {
-    return { lang: session.lang, title: session.title, characters: session.info.cast.map((c) => c.name), locations: session.info.locations.map((l) => l.name) }
+  function context(): Pick<AiRequest, 'lang' | 'title' | 'characters' | 'locations' | 'people'> {
+    return { people: session.info.cast.flatMap((c) => (session.cast[c.name]?.about ? [{ name: c.name, about: session.cast[c.name]!.about! }] : [])), lang: session.lang, title: session.title, characters: session.info.cast.map((c) => c.name), locations: session.info.locations.map((l) => l.name) }
   }
   async function call<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
     error = ''; seconds = 0
@@ -69,7 +56,6 @@
 
   async function write() {
     if (!ai || !text.trim()) return
-    mic?.stop()
     result = null
     const cur = session.scene
     const before = cur ? `${cur.title}. ${session.scenes[cur.id]?.synopsis ?? session.elements.slice(cur.from + 1, cur.to).map(textOf).join(' ').slice(0, 700)}` : undefined
@@ -78,7 +64,8 @@
   }
   function apply() {
     if (!result) return
-    session.insertScene(result.draft.elements, result.draft.meta, result.draft.shots)
+    learnPeople(session.cast, result.ai.characters)
+    session.insertScenes([result.draft])
     result = null; text = ''
     ondone()
   }
@@ -111,14 +98,16 @@
 
 <div class="assistant">
   <div class="modes" role="group" aria-label="Aufgabe">
-    <button aria-pressed={mode === 'neu'} onclick={() => { mode = 'neu'; error = '' }}>Neue Szene</button>
-    <button aria-pressed={mode === 'stelle'} onclick={() => { mode = 'stelle'; error = '' }}>Stelle überarbeiten</button>
+    {#each [['sprechen', 'Einsprechen'], ['neu', 'Erfinden'], ['stelle', 'Überarbeiten']] as const as [id, name] (id)}<button aria-pressed={mode === id} disabled={!!busy && mode !== id} onclick={() => { mode = id; error = '' }}>{name}</button>{/each}
   </div>
 
-  {#if ai === null}
+  {#if mode === 'sprechen'}
+    <Speak {session} {ai} {context} {call} {busy} {seconds} {ondone} />
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {:else if ai === null}
     <div class="setup">
       <h2>Claude ist noch nicht verbunden</h2>
-      <p>Trag die Adresse eures Servers ein. Er hält den API-Schlüssel, die App bekommt ihn nie zu sehen. Alles andere in SkriptKid läuft auch ohne.</p>
+      <p>Dafür braucht die App euren kleinen Server. Einsprechen, Skizzen, Stimmen und Export laufen auch ohne.</p>
       <button class="btn main" onclick={onsettings}>Verbindung einrichten</button>
     </div>
   {:else if mode === 'neu'}
@@ -126,7 +115,6 @@
       <label for="desc"><h2>Was passiert in der Szene?</h2></label>
       <div class="field">
         <textarea id="desc" rows="7" bind:value={text} disabled={!!busy} placeholder="Zwei Geschwister räumen nachts die Werkstatt ihres Vaters aus. Unter einer Plane steht ein Motorrad, von dem keiner wusste."></textarea>
-        {#if guess}<p class="quiet guess">{guess}</p>{/if}
       </div>
       <div class="row">
         {#if busy}
@@ -134,11 +122,10 @@
           <p class="quiet" role="status">Claude schreibt, {seconds} s</p>
         {:else}
           <button class="btn main" disabled={!text.trim() || !ai} onclick={write}>Szene schreiben</button>
-          {#if mic}<button class="icon" aria-pressed={listening} aria-label={listening ? 'Diktat beenden' : 'Diktieren'} onclick={() => (listening ? mic!.stop() : mic!.start(session.lang))}><Icon name="mic" /></button>{/if}
         {/if}
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <p class="quiet">Du bekommst Ort, Personen, Requisiten, Text und erste Bilder als Vorschlag. Übernommen wird erst, wenn du es sagst.</p>
+      <p class="quiet">Hier erfindet Claude auch den Dialog. Du bekommst Ort, Personen, Requisiten, Text und erste Bilder als Vorschlag.</p>
     {:else}
       {const r = $derived(result)}
       <div class="result" {@attach reveal({ children: '.line' })}>

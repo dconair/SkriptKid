@@ -1,14 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { PICTURE, picturePrompt, readPicture } from '../../shared/picture'
 import { AI_SCHEMAS, AI_SYSTEM, AI_TASKS, aiPrompt, LIMITS, readRequest, readResult, type AiRequest, type AiTask } from '../../shared/ai'
 
 /**
- * Hält den API-Schlüssel und reicht genau die vier Aufgaben der App an Claude weiter.
+ * Der kleine Server von SkriptKid. Drei Wege:
+ *   /v1/ai/…    Schreibhilfe mit Claude (euer Guthaben in der Claude Console)
+ *   /v1/image   Storyboard-Bilder  } Workers AI, 10.000 Neuronen am Tag
+ *   /v1/listen  Diktat             } sind bei Cloudflare kostenlos
  * Kein offener Proxy: Prompt, Modell und Antwortformat legt der Server fest.
- * Skripttexte werden weder gespeichert noch protokolliert.
+ * Skripttexte, Bilder und Ton werden weder gespeichert noch protokolliert.
  */
 /** Erst beim Schreiben merkt die Laufzeit, dass die App weg ist. Kurz halten, sonst schreibt Claude ungelesen weiter. */
 const HEARTBEAT_MS = 2_000
 const MAX_BODY = LIMITS.total * 4
+const MAX_PICTURE = PICTURE.refs * PICTURE.refBytes + 20_000
+/** Knapp 30 Sekunden WAV mit 16 kHz, so teilt die App das Diktat. */
+const MAX_AUDIO = 1_000_000
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -23,20 +30,30 @@ export default {
     if (pathname === '/v1/health' && request.method === 'GET') return reply(200, { ok: true })
 
     const task = pathname.match(/^\/v1\/ai\/([a-z]+)$/)?.[1] as AiTask | undefined
-    if (!task || !AI_TASKS.includes(task)) return fail(404, 'Diese Adresse gibt es nicht.')
+    const free = pathname === '/v1/image' || pathname === '/v1/listen'
+    if (!free && (!task || !AI_TASKS.includes(task))) return fail(404, 'Diese Adresse gibt es nicht.')
     if (request.method !== 'POST') return fail(405, 'Hier geht nur POST.', { allow: 'POST' })
 
     const person = await whoIs(request.headers.get('authorization'), env.ACCESS_CODES)
     if (!person) return fail(401, 'Der Zugangscode stimmt nicht. Prüfe ihn in den Einstellungen.')
-    if (!(await env.LIMITER.limit({ key: person })).success) return fail(429, 'Zu viele Anfragen in kurzer Zeit. Warte eine Minute.', { 'retry-after': '60' })
+    if (!(await (free ? env.LIMITER_FREE : env.LIMITER).limit({ key: person })).success) return fail(429, 'Zu viele Anfragen in kurzer Zeit. Warte eine Minute.', { 'retry-after': '60' })
+
+    if (free) {
+      const body = await readLimited(request, pathname === '/v1/image' ? MAX_PICTURE : MAX_AUDIO)
+      if (!body) return fail(413, 'Das ist zu viel auf einmal.')
+      try {
+        const data = pathname === '/v1/image' ? await draw(body, person, env) : await listen(body, new URL(request.url).searchParams, person, env)
+        return data === null ? fail(400, 'Die Anfrage ist unlesbar.') : reply(200, { ok: true, data })
+      } catch (e) { return fail(502, freeError(e, pathname)) }
+    }
 
     const raw = await readLimited(request, MAX_BODY)
     if (raw === null) return fail(413, 'Der Text ist zu lang. Teile ihn auf.')
     let input: AiRequest | null = null
-    try { input = readRequest(JSON.parse(raw)) } catch { /* bleibt null */ }
+    try { input = readRequest(JSON.parse(new TextDecoder().decode(raw))) } catch { /* bleibt null */ }
     if (!input) return fail(400, 'Die Anfrage ist leer, zu lang oder unlesbar.')
 
-    return stream(task, input, person, env, { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, request.signal)
+    return stream(task!, input, person, env, { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, request.signal)
   },
 } satisfies ExportedHandler<Env>
 
@@ -70,17 +87,63 @@ function stream(task: AiTask, input: AiRequest, person: string, env: Env, header
 
 class Shown extends Error {}
 
+const base64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s) }
+
+/** Zeichnet ein Storyboard-Bild. Figurenbilder gehen als Vorlage mit, damit Personen gleich aussehen. */
+async function draw(body: Uint8Array, person: string, env: Env): Promise<string | null> {
+  let r
+  try { r = readPicture(JSON.parse(new TextDecoder().decode(body))) } catch { r = null }
+  if (!r) return null
+  const form = new FormData()
+  form.append('prompt', picturePrompt(r))
+  form.append('width', String(r.kind === 'figur' ? PICTURE.face : PICTURE.width))
+  form.append('height', String(r.kind === 'figur' ? PICTURE.face : PICTURE.height))
+  form.append('seed', String(r.seed))
+  for (const [i, x] of r.refs.entries()) {
+    const bytes = Uint8Array.from(atob(x.image.slice(x.image.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+    form.append(`input_image_${i}`, new Blob([bytes], { type: 'image/jpeg' }), 'figur.jpg')
+  }
+  // Erst Response macht aus dem Formular Daten samt Trennzeichen, so verlangt es das Bildmodell.
+  const sent = new Response(form)
+  const out = (await env.AI.run('@cf/black-forest-labs/flux-2-klein-4b', { multipart: { body: sent.body!, contentType: sent.headers.get('content-type')! } })) as { image?: string }
+  if (!out.image) throw new Error('kein Bild')
+  console.log(JSON.stringify({ message: 'bild', person, kind: r.kind, refs: r.refs.length }))
+  return `data:${out.image.startsWith('iVBOR') ? 'image/png' : 'image/jpeg'};base64,${out.image}`
+}
+
+/** Schreibt ein kurzes WAV-Stück mit. */
+async function listen(body: Uint8Array, q: URLSearchParams, person: string, env: Env): Promise<string | null> {
+  if (body.length < 100 || String.fromCharCode(...body.subarray(0, 4)) !== 'RIFF') return null
+  const lang = q.get('lang') === 'en' ? 'en' : 'de'
+  const names = (q.get('names') ?? '').replace(/[^\p{L}\p{N} ,.'-]/gu, '').slice(0, 300)
+  const out = (await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+    audio: base64(body), task: 'transcribe', language: lang, vad_filter: true, condition_on_previous_text: false,
+    initial_prompt: `${lang === 'de' ? 'Diktat für ein Drehbuch' : 'Dictation for a screenplay'}${names ? `: ${names}` : ''}.`,
+  })) as { text?: string }
+  console.log(JSON.stringify({ message: 'diktat', person, seconds: Math.round(body.length / 32000) }))
+  return (out.text ?? '').trim()
+}
+
+function freeError(e: unknown, path: string): string {
+  const text = e instanceof Error ? e.message : String(e)
+  console.error(JSON.stringify({ message: 'workers-ai-fehler', path, error: text.slice(0, 200) }))
+  if (/4006|daily free allocation|neurons/i.test(text)) return 'Das kostenlose Tageskontingent bei Cloudflare ist aufgebraucht. Um 1 Uhr nachts (Sommerzeit 2 Uhr) beginnt ein neues.'
+  if (/3030|flagged|nsfw/i.test(text)) return 'Das Bildmodell hat diese Beschreibung abgelehnt. Formuliere sie anders.'
+  return path === '/v1/image' ? 'Das Bild ließ sich gerade nicht zeichnen. Versuch es noch einmal.' : 'Die Spracherkennung antwortet gerade nicht. Versuch es noch einmal.'
+}
+
 async function ask(task: AiTask, input: AiRequest, person: string, env: Env, signal: AbortSignal) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 })
+  const model = task === 'scene' || task === 'rewrite' ? env.AI_MODEL_WRITE : env.AI_MODEL
   const message = await client.beta.messages.stream({
-    model: env.AI_MODEL,
+    model,
     max_tokens: 32000,
     // Lehnt eine Schutzprüfung harmlosen Krimistoff ab, übernimmt das von Anthropic empfohlene Ausweichmodell.
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    // Das kleine Modell kennt kein Ausweichmodell, dort würde die Angabe die Anfrage scheitern lassen.
+    ...(!model.includes('haiku') && { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
     system: [{ type: 'text', text: AI_SYSTEM, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: aiPrompt(task, input) }],
-    output_config: { effort: task === 'needs' ? 'low' : 'medium', format: { type: 'json_schema', schema: AI_SCHEMAS[task] } },
+    output_config: { effort: task === 'needs' || task === 'pictures' ? 'low' : 'medium', format: { type: 'json_schema', schema: AI_SCHEMAS[task] } },
   }, { signal }).finalMessage()
 
   const { usage } = message
@@ -126,9 +189,9 @@ async function whoIs(header: string | null, codes: string): Promise<string | nul
   return found
 }
 
-async function readLimited(request: Request, max: number): Promise<string | null> {
+async function readLimited(request: Request, max: number): Promise<Uint8Array | null> {
   if (Number(request.headers.get('content-length') ?? 0) > max) return null
-  if (!request.body) return ''
+  if (!request.body) return new Uint8Array(0)
   const chunks: Uint8Array[] = []
   let size = 0
   for await (const chunk of request.body as ReadableStream<Uint8Array>) {
@@ -136,5 +199,5 @@ async function readLimited(request: Request, max: number): Promise<string | null
     if (size > max) return null
     chunks.push(chunk)
   }
-  return new TextDecoder().decode(await new Blob(chunks).arrayBuffer())
+  return new Uint8Array(await new Blob(chunks).arrayBuffer())
 }

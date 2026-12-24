@@ -42,6 +42,17 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Kommt der Name als ganzes Wort vor? „UTE“ steckt nicht in „Heute“. */
 const nameRe = (n: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?:s|S)?(?![\\p{L}\\p{N}])`, 'iu')
 export const mentions = (name: string, text: string) => nameRe(name).test(text)
+/** Der Absatz, in dem eine Figur zum ersten Mal auftritt; dort steht meist, wie sie aussieht. */
+export function introductions(elements: ScriptElement[], names: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const n of names) {
+    const own = elements.filter((e) => e.type === 'action').map(textOf).filter((t) => mentions(n, t))
+    // In Versalien steht der Name nach Drehbuchregel genau beim ersten Auftritt.
+    const first = own.find((t) => t.includes(n.toUpperCase())) ?? own[0]
+    if (first) out[n] = first.slice(0, 300)
+  }
+  return out
+}
 export const emptyMeta = (): SceneMeta => ({ props: [], extras: [], silent: [] })
 
 export function sceneRanges(elements: ScriptElement[]): { from: number; to: number }[] {
