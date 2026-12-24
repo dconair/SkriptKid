@@ -59,7 +59,8 @@ jobs:
   apple:
     name: Mac, iPhone und iPad
     needs: stimmen
-    runs-on: macos-26
+    # Derselbe Rechnertyp wie bei Frames. macos-26 war mehrfach ausgelastet, der Auftrag lief dann nie an.
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
