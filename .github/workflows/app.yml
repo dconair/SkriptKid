@@ -55,11 +55,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: stimmen, path: app/public/voices, retention-days: 1, compression-level: 0, if-no-files-found: error }
 
-  mac:
-    name: macOS
+  # Ein Auftrag für beides: Freie Macs sind bei GitHub knapp, ein zweiter bliebe oft in der Warteschlange hängen.
+  apple:
+    name: Mac, iPhone und iPad
     needs: stimmen
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -67,37 +68,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: app/src-tauri }
-      # Ad-hoc signiert, ohne Apple-Konto. Beim ersten Start einmal unter
-      # „Datenschutz & Sicherheit“ freigeben.
-      - name: DMG bauen (Apple-Chip und Intel)
-        working-directory: app
-        env: { APPLE_SIGNING_IDENTITY: '-' }
-        run: npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg
-      - name: Paket prüfen
-        run: |
-          APP="$(find app/src-tauri/target/universal-apple-darwin/release/bundle/macos -name '*.app' | head -1)"
-          codesign --verify --deep --strict "$APP"
-          lipo -info "$APP/Contents/MacOS/"*
-          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"
-      - uses: actions/upload-artifact@v7
-        with: { name: SkriptKid-macOS, path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg, compression-level: 0, if-no-files-found: error }
-
-  ios:
-    name: iPhone und iPad
-    needs: stimmen
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: stimmen, path: app/public/voices }
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: rustup target add aarch64-apple-ios
+      - run: rustup target add aarch64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: app/src-tauri }
       # Unsignierte IPA wie bei Frames: Sideloadly oder AltStore signieren sie mit der eigenen Apple-ID.
@@ -107,7 +78,7 @@ jobs:
           npm run tauri -- ios init --ci
           npm run tauri -- icon src-tauri/icons/icon.png
           npm run tauri -- ios build --ci --target aarch64 --no-sign
-      - name: Paket prüfen
+      - name: IPA prüfen
         run: |
           IPA="$(find app/src-tauri/gen/apple/build -name '*.ipa' | head -1)"
           test -n "$IPA"
@@ -118,6 +89,24 @@ jobs:
           cp "$IPA" SkriptKid-iOS-unsigniert.ipa
       - uses: actions/upload-artifact@v7
         with: { name: SkriptKid-iOS-unsigniert, path: SkriptKid-iOS-unsigniert.ipa, compression-level: 0, if-no-files-found: error }
+      # Ad-hoc signiert, ohne Apple-Konto. Beim ersten Start einmal unter
+      # „Datenschutz & Sicherheit“ freigeben.
+      - name: DMG bauen (Apple-Chip und Intel)
+        if: ${{ !cancelled() }}
+        working-directory: app
+        env: { APPLE_SIGNING_IDENTITY: '-' }
+        run: npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg
+      - name: Mac-App prüfen
+        if: ${{ !cancelled() }}
+        run: |
+          APP="$(find app/src-tauri/target/universal-apple-darwin/release/bundle/macos -name '*.app' | head -1)"
+          codesign --verify --deep --strict "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q audio-input
+          lipo -info "$APP/Contents/MacOS/"*
+          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: SkriptKid-macOS, path: app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg, compression-level: 0, if-no-files-found: error }
 
   android:
     name: Android

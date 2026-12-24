@@ -15,7 +15,7 @@ export interface PictureRequest {
   refs: { name: string; image: string }[]
   seed: number
 }
-export const PICTURE = { width: 1024, height: 576, face: 448, refs: 3, refBytes: 160_000 }
+export const PICTURE = { width: 1024, height: 576, face: 448, refs: 3, refBytes: 260_000 }
 
 const STYLE = 'Hand-drawn film storyboard panel: loose black ink pen lines, flat grey marker shading, strictly black, white and grey. The drawing fills the whole image edge to edge. No border, no text, no lettering, no speech bubbles.'
 const FRAMING: Record<string, string> = {

@@ -119,7 +119,7 @@ test('zeichnet ein Bild mit festem Stil und Figurenvorlage', async () => {
 test('lehnt fremde Bilder und leere Angaben ab', async () => {
   for (const bad of [{ ...picture, picture: '' }, { ...picture, refs: [{ name: 'X', image: 'https://example.com/x.jpg' }] }, 'kein json', { kind: 'figur', people: [] }]) assert.equal((await post('/v1/image', bad)).status, 400)
   assert.equal((await post('/v1/image', picture, { code: 'falsch' })).status, 401)
-  assert.equal((await post('/v1/image', { ...picture, x: 'y'.repeat(600_000) })).status, 413)
+  assert.equal((await post('/v1/image', { ...picture, x: 'y'.repeat(900_000) })).status, 413)
 })
 test('nennt ein aufgebrauchtes Tageskontingent beim Namen', async () => {
   const res = await post('/v1/image', { ...picture, picture: 'KONTINGENT' })
@@ -128,10 +128,15 @@ test('nennt ein aufgebrauchtes Tageskontingent beim Namen', async () => {
 })
 test('schreibt Diktat mit und hilft mit den Namen', async () => {
   const sound = new Uint8Array(400); sound.set(new TextEncoder().encode('RIFF'))
-  const send = (body, q) => server.fetch(`/v1/listen?${q}`, { method: 'POST', body, headers: { authorization: `Bearer ${CODE}`, origin: ORIGIN } })
-  const out = await (await send(sound, 'lang=en&names=Oskar%2C%20Juna%3Cb%3E')).json()
+  const send = async (bytes, lang, names = '') => {
+    const form = new FormData(); form.append('lang', lang); form.append('names', names); form.append('audio', new Blob([bytes], { type: 'audio/wav' }), 'ton.wav')
+    const packed = new Response(form)
+    return server.fetch('/v1/listen', { method: 'POST', body: Buffer.from(await packed.arrayBuffer()), headers: { authorization: `Bearer ${CODE}`, origin: ORIGIN, 'content-type': packed.headers.get('content-type') } })
+  }
+  const out = await (await send(sound, 'en', 'Oskar, Juna<b>')).json()
   assert.deepEqual(JSON.parse(out.data), { model: '@cf/openai/whisper-large-v3-turbo', bytes: 400, language: 'en', prompt: 'Dictation for a screenplay: Oskar, Junab.' })
-  assert.equal((await send(new Uint8Array(400), 'lang=de')).status, 400)
+  assert.equal((await send(new Uint8Array(400), 'de')).status, 400)
+  assert.equal((await post('/v1/listen', '{}')).status, 400)
   assert.ok(!JSON.stringify(server.getLogs()).includes('Oskar'), 'Namen gehören nicht ins Protokoll')
 })
 test('ordnet Diktat mit dem kleinen Modell, ohne Ausweichangabe', async () => {

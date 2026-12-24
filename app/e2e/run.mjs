@@ -356,7 +356,7 @@ await Promise.all([
       const r = route.request(), path = new URL(r.url()).pathname
       if (slow) await new Promise((go) => setTimeout(go, slow))
       if (r.headers().authorization !== 'Bearer ' + 'z'.repeat(24)) return route.fulfill({ status: 401, json: { ok: false, error: 'Code falsch' } })
-      if (path === '/v1/listen') { seen.listen.push([r.url(), r.postDataBuffer().subarray(0, 4).toString()]); return route.fulfill({ json: { ok: true, data: 'Juna sagt hallo.' } }) }
+      if (path === '/v1/listen') { seen.listen.push(r.postDataBuffer().toString('latin1')); return route.fulfill({ json: { ok: true, data: 'Juna sagt hallo.' } }) }
       const b = r.postDataJSON()
       if (path === '/v1/image') { seen.image.push(b); return route.fulfill({ json: { ok: true, data: await page.evaluate(([w, h]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, w, h); return c.toDataURL('image/jpeg') }, b.kind === 'figur' ? [448, 448] : [1024, 576]) } }) }
       if (path === '/v1/ai/speak') return route.fulfill({ json: { ok: true, data: { characters: [], scenes: [{ heading: { place: 'INT', location: '', sub: '', time: '' }, lines: [{ type: 'dialogue', speaker: 'JUNA', sure: true, note: '', text: b.instruction.includes('hallo') ? 'Hallo.' : 'fehlt' }], shots: [] }] } } })
@@ -394,8 +394,7 @@ await Promise.all([
     await page.click('nav >> text=Skript'); await page.click('.switch >> text=Schreiben'); await page.click('.row >> text=Einsprechen')
     await page.waitForTimeout(3500); await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take', { timeout: 9000 })
     ok((await page.textContent('.paper')).includes('Hallo.'), 'letzter Satz fehlt')
-    same(seen.listen[0][1], 'RIFF', 'Tonformat')
-    ok(seen.listen[0][0].includes('lang=de') && seen.listen[0][0].includes('LENA'), 'Namen als Hilfe: ' + seen.listen[0][0])
+    ok(seen.listen[0].includes('RIFF') && /name="lang"\s+de\s/.test(seen.listen[0]) && seen.listen[0].includes('LENA'), 'Ton, Sprache und Namen: ' + seen.listen[0].slice(0, 300))
   }),
   test('Stimmen: echtes Modell spricht Deutsch und Englisch', async (page) => {
     await page.click('.title'); await page.setInputFiles('input[type=file]', { name: 's.fountain', mimeType: 'text/plain', buffer: Buffer.from('INNEN. BAR – TAG\n\nKATE\nAre you open?\n\nEMRE\nNoch nicht.\n') }); await page.waitForSelector('.ProseMirror')

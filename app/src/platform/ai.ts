@@ -47,10 +47,10 @@ function previewAi(sample: Sample): AiProvider {
 
 function workerAi({ url, token }: AiConnection): AiProvider {
   const base = url.replace(/\/+$/, '')
-  async function post<T>(path: string, body: BodyInit, type: string, signal?: AbortSignal): Promise<T> {
+  async function post<T>(path: string, body: BodyInit, type: string | null, signal?: AbortSignal): Promise<T> {
     let res: Response
     try {
-      res = await fetch(base + path, { method: 'POST', signal, headers: { 'content-type': type, authorization: `Bearer ${token}` }, body })
+      res = await fetch(base + path, { method: 'POST', signal, headers: { ...(type && { 'content-type': type }), authorization: `Bearer ${token}` }, body })
     } catch {
       if (signal?.aborted) throw new AiError('', true)
       throw new AiError('Der Server ist nicht erreichbar. Prüfe Verbindung und Adresse in den Einstellungen.')
@@ -64,7 +64,12 @@ function workerAi({ url, token }: AiConnection): AiProvider {
     label: 'Verbunden mit eurem Server',
     run: async (task, req, signal) => readResult(task, await post<unknown>(`/v1/ai/${task}`, JSON.stringify(req), 'application/json', signal), req),
     draw: (req, signal) => post<string>('/v1/image', JSON.stringify(req), 'application/json', signal),
-    listen: (wav, lang, names) => post<string>(`/v1/listen?${new URLSearchParams({ lang, names: names.slice(0, 20).join(', ') })}`, wav, 'audio/wav'),
+    listen: (wav, lang, names) => {
+      // Als Formular, nicht in der Adresse: Adressen landen in Serverprotokollen.
+      const form = new FormData()
+      form.append('lang', lang); form.append('names', names.slice(0, 20).join(', ')); form.append('audio', new Blob([wav], { type: 'audio/wav' }), 'ton.wav')
+      return post<string>('/v1/listen', form, null)
+    },
   }
 }
 

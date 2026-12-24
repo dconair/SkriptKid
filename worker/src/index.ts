@@ -42,7 +42,7 @@ export default {
       const body = await readLimited(request, pathname === '/v1/image' ? MAX_PICTURE : MAX_AUDIO)
       if (!body) return fail(413, 'Das ist zu viel auf einmal.')
       try {
-        const data = pathname === '/v1/image' ? await draw(body, person, env) : await listen(body, new URL(request.url).searchParams, person, env)
+        const data = pathname === '/v1/image' ? await draw(body, person, env) : await listen(body, request.headers.get('content-type') ?? '', person, env)
         return data === null ? fail(400, 'Die Anfrage ist unlesbar.') : reply(200, { ok: true, data })
       } catch (e) { return fail(502, freeError(e, pathname)) }
     }
@@ -112,15 +112,19 @@ async function draw(body: Uint8Array, person: string, env: Env): Promise<string 
 }
 
 /** Schreibt ein kurzes WAV-Stück mit. */
-async function listen(body: Uint8Array, q: URLSearchParams, person: string, env: Env): Promise<string | null> {
-  if (body.length < 100 || String.fromCharCode(...body.subarray(0, 4)) !== 'RIFF') return null
-  const lang = q.get('lang') === 'en' ? 'en' : 'de'
-  const names = (q.get('names') ?? '').replace(/[^\p{L}\p{N} ,.'-]/gu, '').slice(0, 300)
+async function listen(body: Uint8Array, type: string, person: string, env: Env): Promise<string | null> {
+  const form = await new Response(body, { headers: { 'content-type': type } }).formData().catch(() => null)
+  const file = form?.get('audio')
+  if (!form || !(file instanceof File)) return null
+  const sound = new Uint8Array(await file.arrayBuffer())
+  if (sound.length < 100 || String.fromCharCode(...sound.subarray(0, 4)) !== 'RIFF') return null
+  const lang = form.get('lang') === 'en' ? 'en' : 'de'
+  const names = String(form.get('names') ?? '').replace(/[^\p{L}\p{N} ,.'-]/gu, '').slice(0, 300)
   const out = (await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-    audio: base64(body), task: 'transcribe', language: lang, vad_filter: true, condition_on_previous_text: false,
+    audio: base64(sound), task: 'transcribe', language: lang, vad_filter: true, condition_on_previous_text: false,
     initial_prompt: `${lang === 'de' ? 'Diktat für ein Drehbuch' : 'Dictation for a screenplay'}${names ? `: ${names}` : ''}.`,
   })) as { text?: string }
-  console.log(JSON.stringify({ message: 'diktat', person, seconds: Math.round(body.length / 32000) }))
+  console.log(JSON.stringify({ message: 'diktat', person, seconds: Math.round(sound.length / 32000) }))
   return (out.text ?? '').trim()
 }
 
