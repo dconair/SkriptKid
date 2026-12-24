@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>SkriptKid, Design 2: Ein Tisch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<link rel="stylesheet" href="core.css">
+<style>
+@font-face { font-family: 'Panamera'; src: url(fonts/panamera.woff2); font-weight: 100 900 }
+:root { --ui: 'Panamera', sans-serif; --table: #dfe1e3; --ink: #16181a; --mute: #565b60; --red: #d8341f; --pop: #17191b; --pop-ink: #f3f3f2; --pop-on: rgb(255 255 255 / .13); --seg: #dcdee0; --z: 1 }
+body { background: var(--table); color: var(--ink); font: 400 15px/1.35 var(--ui) }
+.view { position: fixed; inset: 0; overflow: hidden; touch-action: none; cursor: grab } .view.pan { cursor: grabbing }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
+.scene { position: absolute; transition: opacity .5s }
+.focus .scene:not(.near) { opacity: .25 }
+.scene .sheet { position: absolute; left: 0; top: 0; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 2px 5px rgb(0 0 0 / .05), 0 22px 44px rgb(20 26 32 / .11) }
+.scene .sheet::after { content: ''; position: absolute; inset: 0 0 auto; height: 4px; background: var(--tone) }
+.far .body { pointer-events: none }
+.name { position: absolute; left: 0; bottom: calc(100% + 11px / var(--z)); font-size: calc(17px / var(--z)); font-weight: 500; white-space: nowrap; transform-origin: 0 100% }
+.name i { font-style: normal; color: var(--mute); font-weight: 400; margin-left: .5em }
+.pic { position: absolute; overflow: hidden; cursor: zoom-in; border-radius: 2px }
+.pic .cam { width: 100%; height: 100% }
+/* Am Bild tritt alles andere zurück */
+.solo .scene:not(.near), .solo .near > *:not(.pic.on) { opacity: 0 !important } .solo .pic:not(.on) { opacity: 0 } .scene > * { transition: opacity .4s }
+.playing .note, .playing .name { opacity: 0 }
+.note { position: absolute; color: var(--mute); font-size: 14px; line-height: 1.3 } .note b { color: var(--ink); font-weight: 500 }
+
+/* Bedienung: vier Dinge am Rand, sonst nichts */
+.hud { position: fixed; z-index: 20; display: flex; align-items: center }
+.tl { left: calc(24px + env(safe-area-inset-left)); top: calc(18px + env(safe-area-inset-top)); font-size: 17px; font-weight: 500 }
+.tr { right: 16px; top: calc(10px + env(safe-area-inset-top)); gap: 2px }
+.bl { left: 24px; bottom: calc(22px + env(safe-area-inset-bottom)) } .br { right: 24px; bottom: calc(22px + env(safe-area-inset-bottom)) }
+.ib { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; transition: background .2s, scale .2s } .ib:hover { background: rgb(0 0 0 / .07) } .ib:active { scale: .9 }
+.mic { height: 52px; padding: 0 22px 0 17px; border-radius: 26px; background: var(--ink); color: #fff; display: flex; gap: 10px; align-items: center; font-weight: 500; transition: scale .2s } .mic:active { scale: .96 }
+/* Zoomring wie am Objektiv */
+.ring { position: fixed; z-index: 20; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); translate: -50% 0; width: 330px; height: 62px; cursor: ew-resize; touch-action: none }
+.ring canvas { position: absolute; inset: auto 0 0; width: 100%; height: 26px }
+.ring button { position: absolute; top: 0; translate: -50% 0; height: 34px; padding: 0 10px; color: var(--mute); transition: color .3s; font-size: 15px } .ring button[aria-current] { color: var(--ink); font-weight: 600 }
+.ring::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 2px; height: 26px; margin-left: -1px; background: var(--red) }
+
+.tools { position: fixed; z-index: 20; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 0 20px; align-items: center; flex-wrap: wrap; justify-content: center; opacity: 0; visibility: hidden; width: max-content; max-width: calc(100vw - 24px) }
+.tools button { min-height: 40px; color: var(--mute); white-space: nowrap } .tools button:hover, .tools .on { color: var(--ink) } .tools .on { box-shadow: inset 0 -2px var(--red) }
+.tools .ib { color: var(--ink) }
+
+.told { position: absolute; font-weight: 400; font-size: 34px; line-height: 1.32; letter-spacing: -.005em; text-wrap: pretty; width: 700px; height: 760px; overflow: auto; scrollbar-width: none }
+.told .um { color: var(--mute); text-decoration: line-through; display: inline-block; white-space: nowrap; overflow: hidden; vertical-align: bottom } .told .known { box-shadow: inset 0 -.09em var(--red) } .told .new { color: var(--red) }
+.told textarea { width: 100%; height: 100%; border: 0; outline: 0; background: none; font: inherit; color: inherit; resize: none; user-select: text; -webkit-user-select: text }
+.card { position: absolute; width: 250px; padding: 12px 15px 13px; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 10px 22px rgb(20 26 32 / .1); font-size: 14px; line-height: 1.3 } .card b { font-weight: 600; display: block } .card span { color: var(--mute) }
+.card.Orte { box-shadow: 0 0 0 .5px rgb(0 0 0 / .1), inset 3px 0 #63a97c, 0 10px 22px rgb(20 26 32 / .1) } .card.Noch { background: none; box-shadow: inset 0 0 0 1.5px var(--ink) } .card.Handlung { background: var(--ink); color: #fff }
+.talkbar { position: fixed; z-index: 21; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 14px; align-items: center; visibility: hidden; opacity: 0 }
+.talkbar canvas { width: 200px; height: 44px } .go { height: 48px; padding: 0 20px; border-radius: 24px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; transition: opacity .3s, scale .2s } .go:active { scale: .96 } .go:disabled { opacity: .3 } .lo { height: 48px; color: var(--mute); white-space: nowrap }
+
+.prefs { position: fixed; z-index: 30; right: 16px; top: calc(62px + env(safe-area-inset-top)); width: 424px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 90px); overflow: auto; background: #fff; padding: 8px 22px 18px; visibility: hidden; box-shadow: 0 0 0 .5px rgb(0 0 0 / .12), 0 30px 70px rgb(20 26 32 / .2); scrollbar-width: none } .prefs h3 { font-weight: 600; margin: 14px 0 2px; font-size: 15px }
+/* Reicht die Seite unter die Bedienung, bekommt diese einen festen Grund. */
+body.low::after { content: ''; position: fixed; z-index: 10; inset: auto 0 0; height: 90px; background: var(--table) }
+@media (max-width: 760px) {
+  body::before { content: ''; position: fixed; z-index: 10; inset: 0 0 auto; height: calc(60px + env(safe-area-inset-top)); background: var(--table) }
+  body::after { content: ''; position: fixed; z-index: 10; inset: auto 0 0; height: calc(96px + env(safe-area-inset-bottom)); background: var(--table) } .far .name { font-size: calc(12px / var(--z)); max-width: 100%; overflow: hidden; text-overflow: ellipsis } .far .name i, .far .note { display: none }
+  .ring { width: 220px } .bl { left: 14px } .mic span { display: none } .mic { width: 52px; padding: 0; justify-content: center } .br { right: 12px }
+  .tools { gap: 0 14px; font-size: 14px } .talkbar canvas { display: none } .talkbar { gap: 10px } .talkbar .go { padding: 0 16px } .told { font-size: 25px }
+}
+</style>
+</head>
+<body>
+<div class="view"><div class="world"></div></div>
+<div class="hud tl">Linie 9</div>
+<div class="hud tr"><button class="ib" id="demo" aria-label="Schnellbefehle vorführen" title="Schnellbefehle vorführen"></button><button class="ib" id="set" aria-label="Skript einstellen" aria-expanded="false"></button></div>
+<div class="hud bl"><button class="mic" id="talk"></button></div>
+<div class="hud br"><button class="ib" id="film" aria-label="Ganzen Film abspielen" title="Ganzen Film abspielen"></button></div>
+<div class="ring" role="group" aria-label="Zoom"><button data-u="0">Film</button><button data-u="1">Szene</button><button data-u="2">Bild</button><canvas></canvas></div>
+<div class="tools" aria-label="Kamera"></div>
+<div class="talkbar"><button class="ib" id="mic" aria-label="Beispiel anhalten oder neu starten"></button><canvas></canvas><button class="lo" id="mine">Selbst erzählen</button><button class="go" id="build" disabled>Grundgerüst bauen</button></div>
+<aside class="prefs" aria-label="Skript einstellen"></aside>
+<script src="gsap.min.js"></script>
+<script type="module">
+import { $, $$, ALL_SHOTS, Camera, PRESETS, Page, SCENES, SKELETON, Talk, applyPrefs, calm, demoType, esc, gsap, icon, make, mic, toast, mountSettings, moveName, prefs, ready } from './core.js'
+const D = calm ? 0 : 1, slim = innerWidth <= 760
+const TONE = { an: '#3f8f5d', in: '#4a7fc4', at: '#e0b400', it: '#c9c9c6' }
+$('#set').innerHTML = icon('sliders', 22); $('#demo').innerHTML = icon('slash', 22); $('#film').innerHTML = icon('play', 22); $('#talk').innerHTML = `${icon('mic', 22)}<span>Erzählen</span>`; $('#mic').innerHTML = icon('mic', 24)
+
+/* Der Tisch: jede Szene liegt als Seite mit ihren Bildern da */
+const PW = slim ? 390 : 595, PH = slim ? 700 : 842, IW = slim ? 191 : 424, GAP = slim ? 90 : 210, cols = 3
+const CW = slim ? PW : PW + 44 + IW, CH = slim ? 0 : PH
+const view = $('.view'), world = $('.world'), pages = [], pics = [], boxes = []
+let y = 0
+SCENES.forEach((s, i) => {
+  const c = i % cols, rows = slim ? Math.ceil(s.shots.length / 2) : 0, top = rows ? rows * (IW * 9 / 16 + 34) : 0
+  if (c === 0 && i) y += (slim ? PH + 290 : PH) + GAP
+  const x = c * (CW + GAP), box = make(`<section class="scene" style="left:${x}px;top:${y}px;width:${CW}px;height:${slim ? PH + 290 : PH}px;--tone:${TONE[s.tone]}"><div class="name">${esc(s.name)}<i>${esc(s.time[0] + s.time.slice(1).toLowerCase())}</i></div><div></div></section>`)
+  world.append(box)
+  const page = new Page(box.lastElementChild, { center: (l) => { if (level() < 0.6) return; const r = l.getBoundingClientRect(); fly({ x: V.x, y: V.y + (r.top - innerHeight * 0.45) / V.z, z: V.z }, { time: 0.3, ease: 'power2.out' }) } }); page.show(s); applyPrefs(page.el); pages.push(page); if (slim) { page.el.classList.add('slim'); page.el.style.cssText = `top:${top}px;width:${PW}px;min-height:${PH}px` }
+  boxes.push({ x, y, w: CW, h: slim ? PH + 290 : PH })
+  s.shots.forEach((shot, k) => {
+    const h = IW * 9 / 16, px = slim ? (k % 2) * (IW + 8) : PW + 44, py = slim ? Math.floor(k / 2) * (h + 34) : k * (h + 50)
+    const el = make(`<div class="pic" tabindex="0" role="button" aria-label="Bild ${shot.id}: ${esc(shot.cap)}" style="left:${px}px;top:${py}px;width:${IW}px;height:${h}px"><div></div></div>`)
+    box.append(el, make(`<div class="note" style="left:${px}px;top:${py + h + 6}px;width:${IW}px">${slim ? '' : `<b>${shot.size}</b> `}<span>${esc(moveName(shot.from, shot.to))}</span></div>`))
+    const cam = new Camera(el.firstElementChild, { edit: true, onchange: (q) => { el.nextElementSibling.lastElementChild.textContent = moveName(q.from, q.to); mark() } }).set(shot)
+    pics.push({ el, cam, shot, scene: i, x: x + px, y: y + py, w: IW, h })
+    el.onpointerenter = (e) => { if (e.pointerType === 'mouse' && level() < 1.6 && !flight?.isActive()) cam.play() }
+    el.onpointerleave = (e) => { if (e.pointerType === 'mouse' && level() < 1.6) cam.tween({ t: 0, duration: 0.4 }) }
+    el.onkeydown = (e) => { if (e.key === 'Enter') { pic = pics.findIndex((p) => p.el === el); cur = i; go(2) } }
+  })
+})
+const all = { x: 0, y: -30, w: cols * CW + (cols - 1) * GAP, h: y + (slim ? PH + 290 : PH) + 30 }
+/* Erzählfeld links vom Skript */
+const TX = slim ? -1000 : -2700, told = make(`<div class="told" style="left:${TX}px;top:0;${slim ? 'width:390px;height:198px' : ''}"></div>`), cards = make(`<div style="position:absolute;left:${slim ? TX : TX + 770}px;top:${slim ? 222 : 0}px"></div>`), SK = { x: -(PW + GAP), y: 0, w: PW, h: PH }, skel = make(`<section class="scene" style="left:${SK.x}px;top:0;width:${PW}px;height:${PH}px;--tone:var(--red);display:none"><div class="name">Dein Grundgerüst</div><div></div></section>`)
+world.append(told, cards, skel); const draft = new Page(skel.lastElementChild); let built = false
+if (slim) { draft.el.classList.add('slim'); draft.el.style.cssText = `width:${PW}px;min-height:${PH}px` }
+
+/* Kamera über dem Tisch */
+const V = { x: 0, y: 0, z: 1 }
+let cur = 0, pic = 0, flight, mode = 'table'
+const lens = (r, pad = [40, 30, 100, 30]) => { const w = innerWidth - pad[1] - pad[3], h = innerHeight - pad[0] - pad[2], z = Math.min(w / r.w, h / r.h); return { x: r.x + r.w / 2 - (pad[3] - pad[1]) / 2 / z, y: r.y + r.h / 2 - (pad[0] - pad[2]) / 2 / z, z } }
+const big = (r) => { const f = [0.9, 1, 1.15][prefs.zoom]; return { ...r, z: r.z * f } }
+const places = () => (built ? [...boxes, SK] : boxes), whole = () => (built ? { x: SK.x, y: all.y, w: all.w - SK.x, h: all.h } : all)
+const fitFilm = () => lens(whole(), slim ? [90, 24, 100, 24] : [92, 64, 104, 64])
+const fitScene = (i = cur) => (slim ? (() => { const z = innerWidth / (PW + 28); const b = places()[i]; return { x: b.x + PW / 2, y: b.y - 110 / z + innerHeight / 2 / z, z } })() : desktop(places()[i]))
+const low = (b) => lens(b, [76, 40, 96, 40]).z < 0.86
+/** Auf niedrigen Fenstern lieber gut lesbar und oben beginnen als die ganze Seite winzig zeigen. */
+const desktop = (b) => { const r = lens(b, [76, 40, 96, 40]); if (!low(b)) return big(r); const z = Math.min(0.95, (innerWidth - 80) / CW) * [0.9, 1, 1.15][prefs.zoom]; return { x: r.x, y: b.y - 76 / z + innerHeight / 2 / z, z } }
+const fitPic = (k = pic) => lens(pics[k], slim ? [120, 0, 260, 0] : [72, 60, 168, 60])
+const level = () => { const a = Math.log(fitFilm().z), b = Math.log(fitScene().z), c = Math.log(fitPic().z), z = Math.log(V.z); return z < b ? Math.max(0, (z - a) / (b - a)) : 1 + Math.min(1, (z - b) / (c - b)) }
+function draw() {
+  world.style.transform = `translate(${innerWidth / 2 - V.x * V.z}px, ${innerHeight / 2 - V.y * V.z}px) scale(${V.z})`
+  world.style.setProperty('--z', V.z)
+  const u = level(); ringAt(u); world.classList.toggle('far', u < 0.6)
+}
+function fly(to, { time = 0.95, arc = 0, ease = 'power3.inOut', done } = {}) {
+  flight?.kill(); const a = { ...V }, o = { t: 0 }, la = Math.log(a.z), lb = Math.log(to.z)
+  // Zoom läuft gleichmäßig, die Verschiebung folgt der Vergrößerung: so bleibt das Ziel im Blick.
+  const set = () => { V.z = Math.exp(la + (lb - la) * o.t - arc * Math.sin(Math.PI * o.t)); const k = Math.abs(lb - la) < 0.05 ? o.t : (1 / V.z - 1 / a.z) / (1 / to.z - 1 / a.z); const q = arc ? o.t : Math.max(0, Math.min(1, k)); V.x = a.x + (to.x - a.x) * q; V.y = a.y + (to.y - a.y) * q; draw() }
+  if (calm) { Object.assign(V, to); draw(); done?.(); return }
+  flight = gsap.to(o, { t: 1, duration: time, ease, onUpdate: set, onComplete: () => { Object.assign(V, to); draw(); done?.() } })
+}
+/** Was auf welcher Stufe zu sehen ist. Gilt für Klick, Ring, Mausrad und Finger gleich. */
+let step = -1
+function stage(u) {
+  step = u; if (u === 2 && pics[pic].scene !== cur) pic = Math.max(0, pics.findIndex((p) => p.scene === cur))
+  $$('.scene', world).forEach((b, i) => b.classList.toggle('near', i === cur)); world.classList.toggle('focus', u >= 1); world.classList.toggle('solo', u === 2); document.body.classList.toggle('low', !slim && u === 1 && low(places()[cur]))
+  pics.forEach((p, k) => { const on = u === 2 && k === pic; if (!on && !p.el.classList.contains('on')) return; p.el.classList.toggle('on', on); p.cam.zoom = on ? fitPic(k).z : 1; p.el.style.setProperty('--z', p.cam.zoom); if (on) p.cam.el.dataset.plan = ''; else delete p.cam.el.dataset.plan; p.cam.el.classList.toggle('editable', on); p.cam.plan(on) })
+  gsap.to('.tools', { autoAlpha: u === 2 ? 1 : 0, y: u === 2 ? 0 : 12, duration: 0.3 * D, delay: u === 2 ? 0.4 * D : 0, overwrite: true }); if (u === 2) mark()
+}
+/** Beim freien Zoomen und Schieben: Stufe nachziehen, sobald sie wechselt */
+function drift() { if (mode !== 'table') return; near(); let u = Math.round(level()); if (u === 2 && cur >= boxes.length) u = 1; if (u === 2 && step !== 2) { let d = 1e9; pics.forEach((p, k) => { const q = Math.hypot(p.x + p.w / 2 - V.x, p.y + p.h / 2 - V.y); if (q < d) { d = q; pic = k } }); cur = pics[pic].scene } if (u !== step) stage(u) }
+function go(u, opt = {}) {
+  stopFilm(); for (const p of [...pages, draft]) p.run = null
+  if (u === 2 && cur >= boxes.length) u = 1
+  mode = 'table'; talkbar(false); stage(u); fly([fitFilm, fitScene, fitPic][u](), opt)
+}
+/* Zoomring */
+const ring = $('.ring'), rc = $('canvas', ring), rg = rc.getContext('2d'); let ringU = 0
+const STEP = () => ring.clientWidth * 0.36
+function ringAt(u) {
+  ringU = u; const w = (rc.width = rc.clientWidth * 2), h = (rc.height = 52), step = STEP()
+  rg.fillStyle = '#16181a'; for (let i = -24; i <= 48; i++) { const x = w / 2 + (i / 12 - u) * step * 2 * (12 / 12), d = Math.abs(x - w / 2) / (w / 2); if (d > 1) continue; rg.globalAlpha = (1 - d) ** 0.8 * (i < 0 || i > 24 ? 0.25 : 1); const big = i % 12 === 0; rg.fillRect(x - 1, h - (big ? 40 : 20), 2, big ? 40 : 20) }
+  $$('button', ring).forEach((b, i) => { const x = (i - u) * step, far = Math.abs(x) / (ring.clientWidth / 2); b.style.left = `${ring.clientWidth / 2 + x}px`; b.style.opacity = far < 0.8 ? 1 : Math.max(0, 1 - (far - 0.8) * 4); b.style.visibility = far > 1.05 ? 'hidden' : ''; b.toggleAttribute('aria-current', Math.round(u) === i) })
+}
+let rd = null
+ring.onpointerdown = (e) => { ring.setPointerCapture(e.pointerId); rd = { x: e.clientX, u: ringU, moved: false, b: e.target.dataset?.u } }
+ring.onpointermove = (e) => { if (!rd) return; const dx = e.clientX - rd.x; if (Math.abs(dx) > 4) rd.moved = true; if (!rd.moved) return; stopFilm(); flight?.kill(); const u = Math.max(0, Math.min(2, rd.u - dx / STEP())), k = Math.min(1, Math.floor(u)), [a, b] = [[fitFilm, fitScene], [fitScene, fitPic]][k].map((f) => f()), t = u - k; V.z = Math.exp(Math.log(a.z) + Math.log(b.z / a.z) * t); const q = (1 / V.z - 1 / a.z) / (1 / b.z - 1 / a.z); V.x = a.x + (b.x - a.x) * q; V.y = a.y + (b.y - a.y) * q; draw(); const now = Math.round(ringU); if (now !== step && !(now === 2 && cur >= boxes.length)) stage(now) }
+ring.onpointerup = ring.onpointercancel = () => { if (!rd) return; const u = rd.moved ? Math.round(ringU) : rd.b !== undefined ? Number(rd.b) : Math.round(ringU); rd = null; go(u, { time: 0.7 }) }
+$$('button', ring).forEach((b) => { b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(Number(b.dataset.u)) } } })
+/* Schieben, Zoomen, Hineintippen */
+const pts = new Map(); let pd = null
+const near = () => { let best = 0, d = 1e9; places().forEach((b, i) => { const q = Math.hypot(b.x + b.w / 2 - V.x, b.y + b.h / 2 - V.y); if (q < d) { d = q; best = i } }); if (best !== cur && step !== 2) { cur = best; pic = Math.max(0, pics.findIndex((p) => p.scene === cur)) } $$('.scene', world).forEach((b, i) => b.classList.toggle('near', i === cur)) }
+const zoomAt = (f, cx, cy) => { const z = Math.max(fitFilm().z * 0.8, Math.min(fitPic().z * 1.3, V.z * f)), wx = V.x + (cx - innerWidth / 2) / V.z, wy = V.y + (cy - innerHeight / 2) / V.z; V.x = wx - (cx - innerWidth / 2) / z; V.y = wy - (cy - innerHeight / 2) / z; V.z = z; draw() }
+view.addEventListener('wheel', (e) => { e.preventDefault(); stopFilm(); flight?.kill(); if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); else { V.x += e.deltaX / V.z; V.y += e.deltaY / V.z; draw() } drift() }, { passive: false })
+view.addEventListener('pointerdown', (e) => { if (e.target.closest('textarea')) return; pts.set(e.pointerId, e); const edit = level() > 0.6 && e.target.closest('.body'); if (edit && e.pointerType === 'mouse') { pd = null; return } pd = { x: e.clientX, y: e.clientY, vx: V.x, vy: V.y, t: e.target, moved: false, edit } })
+addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; const old = pts.get(e.pointerId); pts.set(e.pointerId, e); if (pts.size === 2) { const [a, b] = [...pts.values()], other = a.pointerId === e.pointerId ? b : a; stopFilm(); flight?.kill(); zoomAt(Math.hypot(e.clientX - other.clientX, e.clientY - other.clientY) / Math.max(1, Math.hypot(old.clientX - other.clientX, old.clientY - other.clientY)), (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); drift(); pd = null; return } if (!pd) return; const dx = e.clientX - pd.x, dy = e.clientY - pd.y; if (Math.hypot(dx, dy) > 5) { pd.moved = true; view.classList.add('pan') } if (pd.moved) { stopFilm(); flight?.kill(); V.x = pd.vx - dx / V.z; V.y = pd.vy - dy / V.z; draw(); drift() } })
+const up = (e) => { pts.delete(e.pointerId); view.classList.remove('pan'); const p = pd; pd = null; if (!p || p.moved || p.edit || e.type === 'pointercancel') return; const i = pics.findIndex((q) => q.el.contains(p.t)), s = p.t.closest('.scene'), k = s ? $$('.scene', world).indexOf(s) : -1, u = level(); if (film) { stopFilm(); go(1); return } if (i >= 0 && (u > 0.6 || slim)) { pic = i; cur = pics[i].scene; if (u < 1.7) go(2) } else if (k >= 0) { cur = k; pic = Math.max(0, pics.findIndex((q) => q.scene === cur)); if (u < 0.6 || u > 1.5) go(1) } else if (mode === 'table') go(u > 1.5 ? 1 : 0) }
+addEventListener('pointerup', up); addEventListener('pointercancel', up)
+addEventListener('keydown', (e) => { if (e.target.closest?.('[contenteditable],textarea')) { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.target.blur() } return } const u = Math.round(level()); if (e.key === 'Escape' && !e.defaultPrevented) { if (open) { e.preventDefault(); $('#set').click() } else if (film || mode === 'talk') { e.preventDefault(); go(film ? 1 : 0) } else if (u > 0) { e.preventDefault(); go(u - 1) } } if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const d = e.key === 'ArrowRight' ? 1 : -1; if (u === 2) { pic = (pic + d + pics.length) % pics.length; cur = pics[pic].scene } else { const n = places().length; cur = (cur + d + n) % n; pic = Math.max(0, pics.findIndex((q) => q.scene === cur)) } go(Math.max(1, u), { arc: 0.35 }) } })
+
+/* Kamera-Werkzeug am Bild */
+const tools = $('.tools')
+tools.innerHTML = Object.keys(PRESETS).map((k) => `<button data-p="${k}">${k}</button>`).join('') + `<button class="ib" id="run" aria-label="Kamerafahrt abspielen">${icon('play', 22)}</button>`
+const mark = () => { const n = moveName(pics[pic].cam.shot.from, pics[pic].cam.shot.to).replace('nach ', ''); $$('[data-p]', tools).forEach((b) => b.classList.toggle('on', b.dataset.p === n || (b.dataset.p === 'Neigen hoch' && n === 'Neigen oben'))) }
+tools.onclick = (e) => { const c = pics[pic].cam, p = e.target.dataset?.p; if (p) { if (c.m > 0.5) c.plan(true); c.preset(p) } else if (e.target.closest('#run')) c.tween({ m: 1, t: 0, duration: 0.5, ease: 'power3.inOut', onComplete: () => c.play(() => gsap.delayedCall(0.5, () => c.plan(true))) }) }
+/* Der ganze Film als eine einzige Fahrt über den Tisch */
+let film = null
+function stopFilm() { if (!film) return; film.stop = true; film = null; world.classList.remove('playing'); pics[pic].cam.halt(['t']); pics[pic].cam.seek(0); $('#film').innerHTML = icon('play', 22) }
+async function playFilm() {
+  const me = (film = {}); step = -1; for (const p of [...pages, draft]) p.run = null; world.classList.add('playing'); pics.forEach((p) => { p.el.classList.remove('on'); delete p.cam.el.dataset.plan; p.cam.zoom = 1; p.el.style.removeProperty('--z') }); $('#film').innerHTML = icon('stop', 22); const wait = (f) => new Promise((r) => f(r))
+  for (let k = pic; k < pics.length; k++) { const jump = pics[k].scene !== cur; pic = k; cur = pics[k].scene; world.classList.remove('solo'); world.classList.add('focus'); $$('.scene', world).forEach((b, i) => b.classList.toggle('near', i === cur)); pics[k].cam.seek(0); pics[k].cam.m = 1; await wait((r) => fly(lens(pics[k], slim ? [80, 0, 80, 0] : [40, 40, 90, 40]), { time: 0.8, arc: jump ? 0.9 : 0.12, done: r })); if (me.stop) return; await wait((r) => pics[k].cam.play(r)); if (me.stop) return }
+  stopFilm(); go(0)
+}
+$('#film').onclick = () => { if (film) go(1); else { if (cur >= boxes.length) cur = pic = 0; gsap.to(tools, { autoAlpha: 0, duration: 0.2 }); if (level() < 1.5) pic = pics.findIndex((q) => q.scene === cur); playFilm() } }
+
+/* Erzählen: Karten fallen auf den Tisch */
+const bar = $('.talkbar'), wc = $('canvas', bar), wg = wc.getContext('2d'); let lvl = 0, hist = [], raf, plot = null, n = {}
+const CARD = { Figuren: 0, Orte: 1, Handlung: 2, Dialogideen: 0, 'Noch offen': 1 }, colY = [0, 0, 0]
+const talkbar = (on) => { gsap.to(bar, { autoAlpha: on ? 1 : 0, duration: 0.3 * D }); gsap.to(['.ring', '.bl', '.br'], { autoAlpha: on ? 0 : 1, duration: 0.3 * D }); cancelAnimationFrame(raf); if (on) wave(); else { talk.stop(); mic.off() } }
+function wave() { raf = requestAnimationFrame(wave); const w = (wc.width = wc.clientWidth * 2), h = (wc.height = 88); hist.push(lvl * (0.45 + Math.random() * 0.55)); lvl *= 0.92; hist = hist.slice(-Math.floor(w / 10)); wg.fillStyle = '#16181a'; hist.forEach((v, i) => { const b = Math.max(3, v * h); wg.fillRect(w - (hist.length - i) * 10, (h - b) / 2, 4, b) }) }
+const talk = new Talk(told, { onlevel: (v) => { lvl = v },
+  onfact: ([g, a, b], from) => { const c = slim ? (colY[0] <= colY[1] ? 0 : 1) : CARD[g], w = slim ? 191 : 250, el = make(`<div class="card ${g.split(' ')[0]}" style="left:${c * (w + (slim ? 8 : 16))}px;top:${colY[c]}px;width:${w}px"><b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ''}</div>`); cards.append(el); colY[c] += el.offsetHeight + (slim ? 8 : 14); if (slim) follow(); if (calm) return; const r = from?.getBoundingClientRect(), q = el.getBoundingClientRect(); gsap.from(el, { x: r ? (r.left - q.left) / V.z : 0, y: r ? (r.top - q.top) / V.z : -40, scale: r ? 0.7 : 1, opacity: 0, rotation: () => gsap.utils.random(-5, 5), duration: 0.75, ease: 'power3.out' }) },
+  ondone: (sc) => { plot = sc?.length ? sc : SKELETON; $('#build').disabled = false; $('#mic').innerHTML = icon('mic', 24) } })
+const tellView = () => (slim ? { x: TX + 195, y: innerHeight / 2 / (innerWidth / 418) - 80, z: innerWidth / 418 } : lens({ x: TX, y: 0, w: 770 + 798, h: 800 }, [80, 60, 100, 60]))
+/** Am Telefon rückt der Tisch nach, damit die neueste Karte über der Leiste bleibt. */
+const follow = () => { const low = 222 + Math.max(...colY), z = V.z, y = low - (innerHeight / 2 - 110) / z; if (y > V.y) fly({ x: V.x, y, z }, { time: 0.4, ease: 'power2.out' }) }
+function clearTalk() { cards.innerHTML = ''; colY.fill(0); plot = null; $('#build').disabled = true }
+function startDemo() { clearTalk(); $('#mine').textContent = 'Selbst erzählen'; $('#mic').innerHTML = icon('stop', 24); talk.demo() }
+$('#talk').onclick = () => { go(0); mode = 'talk'; gsap.to(tools, { autoAlpha: 0, duration: 0.2 }); talkbar(true); told.innerHTML = ''; clearTalk(); fly(tellView(), { time: 1.2, arc: 0.25, done: () => { if (mode === 'talk') startDemo() } }) }
+$('#mic').onclick = () => { if (talk.live) { talk.stop(); $('#mic').innerHTML = icon('mic', 24) } else startDemo() }
+$('#mine').onclick = async (e) => { const t = $('textarea', told); if (!t) { talk.stop(); clearTalk(); $('#mic').innerHTML = icon('mic', 24); told.innerHTML = '<textarea placeholder="Erzähl einfach los: Worum geht es, wer kommt vor, wo spielt es?"></textarea>'; $('textarea', told).focus({ preventScroll: true }); e.target.textContent = 'Merken'; mic.on($('textarea', told)); return } await mic.off(); if (!t.value.trim()) { mic.on(t); return } const v = t.value; e.target.textContent = 'Claude hört zu …'; try { await talk.own(v); e.target.textContent = 'Selbst erzählen' } catch (x) { e.target.textContent = 'Merken'; cards.innerHTML = `<div class="card">${esc(x.message ?? 'Claude hat nicht geantwortet.')}</div>` } }
+$('#build').onclick = () => { talk.stop(); skel.style.display = ''; draft.skeleton(plot); applyPrefs(draft.el); const cs = $$('.card', cards); if (!calm) gsap.to(cs, { x: (i, el) => SK.x - TX - (slim ? 0 : 770) + 180 - parseFloat(el.style.left), y: (i, el) => 500 - parseFloat(el.style.top), rotation: () => gsap.utils.random(-12, 12), opacity: 0, duration: 0.9, stagger: 0.03, ease: 'power3.in' }); talkbar(false); built = true; cur = boxes.length; mode = 'table'; stage(1); fly(fitScene(), { time: 1.3, arc: 0.2 }) }
+
+/* Einstellungen und Vorführung */
+let open = false
+mountSettings($('.prefs'), () => [...pages, draft].map((p) => p.el), (k) => { if (k === 'zoom') go(1) })
+$('#set').onclick = () => { open = !open; $('#set').setAttribute('aria-expanded', open); gsap.fromTo('.prefs', { autoAlpha: open ? 0 : 1, clipPath: open ? 'inset(0 0 100% 0)' : 'inset(0 0 0% 0)' }, { autoAlpha: 1, clipPath: open ? 'inset(0 0 0% 0)' : 'inset(0 0 100% 0)', duration: 0.4 * D, ease: 'power3.inOut', onComplete: () => { gsap.set('.prefs', { visibility: open ? 'visible' : 'hidden', clipPath: open ? 'none' : 'inset(0 0 100% 0)' }) } }); if (open && mode === 'table') go(1) }
+const showCmd = () => { const p = built && cur === boxes.length ? draft : pages[(cur = Math.min(cur, 5))]; pic = Math.max(0, pics.findIndex((q) => q.scene === cur)); go(1, { done: () => demoType(p) }) }
+$('#demo').onclick = showCmd
+addEventListener('resize', () => { if (mode === 'table') go(Math.round(level()), { time: 0.3 }) })
+document.fonts.ready.then(() => { Object.assign(V, fitFilm()); draw(); $$('.scene', world)[0].classList.add('near'); if (!calm) gsap.from(boxes.map((_, i) => $$('.scene', world)[i]), { y: 60, opacity: 0, duration: 0.8, stagger: 0.07, ease: 'power3.out', clearProps: 'transform,opacity' }); ready() })
+Object.assign(window, { P: { go: (u, s, k) => { if (s !== undefined) { cur = s; pic = pics.findIndex((q) => q.scene === s) + (k ?? 0) } go(u) }, talk: () => $('#talk').click(), build: () => $('#build').click(), demo: showCmd, settings: () => $('#set').click(), film: () => $('#film').click(), run: () => $('#run').click() } })
+</script>
+</body>
+</html>

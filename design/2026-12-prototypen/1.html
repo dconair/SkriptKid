@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>SkriptKid, Design 1: Schnittplatz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="core.css">
+<style>
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-400.woff2); font-weight: 400 }
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-500.woff2); font-weight: 500 }
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-600.woff2); font-weight: 600 }
+:root { color-scheme: dark; --ui: 'Altertable', sans-serif; --bg: #131313; --desk: #1b1b1c; --lift: #262627; --line: rgb(255 255 255 / .09); --ink: #ecebe8; --mute: #a3a29e; --red: #ff5b42; --pop: #2b2b2d; --pop-ink: #f2f1ee; --pop-on: rgb(255 255 255 / .1); --seg: #3a3a3c; --tl: 190px }
+body { background: var(--bg); color: var(--ink); font: 400 14px/1.35 var(--ui) }
+.win { height: 100dvh; display: grid; grid-template-rows: 48px minmax(0, 1fr) var(--tl); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) }
+header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px 0 18px }
+.lights { display: flex; gap: 8px; align-items: center }
+.lights u { width: 12px; height: 12px; border-radius: 50%; background: #4a4a4c }
+.lights b { font-weight: 500; margin-left: 14px }
+.modes { position: relative; display: flex }
+.modes button { position: relative; padding: 0 16px; height: 48px; color: var(--mute); transition: color .25s }
+.modes [aria-current] { color: var(--ink) }
+.modes em { position: absolute; left: 0; bottom: 0; height: 2px; width: 10px; background: var(--red) }
+header .right { display: flex; justify-content: flex-end; gap: 2px }
+.ib { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 9px; color: var(--mute); transition: background .2s, color .2s, scale .2s }
+.ib:hover { background: var(--lift); color: var(--ink) } .ib:active { scale: .92 }
+.ib[aria-pressed=true] { color: var(--red) }
+
+.stage { position: relative; display: flex; min-height: 0; overflow: hidden; border-block: 1px solid var(--line) }
+.desk { width: 58%; background: var(--desk); overflow: auto; overscroll-behavior: contain; padding: 30px 0 45vh; scrollbar-width: none }
+.desk .sheet { margin: 0 auto; box-shadow: 0 1px 0 rgb(255 255 255 / .06), 0 24px 60px rgb(0 0 0 / .45) }
+.split { width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none }
+.view { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 18px 26px; gap: 14px }
+.view .cam { width: 100%; aspect-ratio: 16 / 9; border-radius: 4px }
+.about { display: flex; align-items: center; gap: 4px; min-height: 40px }
+.about div { flex: 1; min-width: 0 } .about span { color: var(--mute) }
+.about b { font-weight: 500 }
+.moves { display: flex; flex-wrap: wrap; gap: 4px 18px; height: 0; overflow: hidden; opacity: 0 }
+.moves button { min-height: 32px; color: var(--mute) } .moves button:hover, .moves .on { color: var(--ink) } .moves .on { box-shadow: inset 0 -1.5px var(--red) }
+
+/* Die Spur: Szenen als Clips, Figuren als feine Linien, eine rote Nadel durch alles */
+.time { position: relative; overflow: hidden; touch-action: none; cursor: ew-resize }
+.inner { position: absolute; inset: 0 22px }
+.ruler { position: relative; height: 26px; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums }
+.ruler span { position: absolute; top: 8px }
+.clips { position: relative; height: 74px }
+.clip { position: absolute; top: 0; height: 100%; overflow: hidden; border-radius: 5px; background: var(--lift); display: flex; }
+.clip img { opacity: .5; transition: opacity .3s } .clip.on img { opacity: 1 }
+.clip::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--tone); z-index: 1 }
+.clip img { height: 100%; flex: 1; min-width: 0; object-fit: cover }
+.clip span { position: absolute; left: 0; bottom: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 3px 8px 4px; font-size: 12px; font-weight: 500; background: rgb(12 12 12 / .78); white-space: nowrap }
+.who { position: relative; height: 60px; margin-top: 9px }
+.who div { position: relative; height: 20px }
+.who i { position: absolute; top: 8px; height: 4px; border-radius: 2px; background: #6d6c69 }
+.who i.say2 { background: var(--ink); height: 8px; top: 6px }
+.who span { position: absolute; left: 0; top: 1px; font-size: 11px; color: var(--mute); background: var(--bg); padding-right: 6px }
+.needle { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -.75px; background: var(--red); pointer-events: none; will-change: transform }
+.needle::before { content: ''; position: absolute; left: -5px; top: 0; border: 5.75px solid transparent; border-top: 8px solid var(--red); border-bottom: 0 }
+
+/* Erzählen: Die Tonspur wächst aus der Zeitleiste über die ganze Fläche */
+.talk { position: absolute; inset: 48px 0 0; z-index: 20; background: var(--bg); display: none; grid-template: minmax(0, 1fr) 120px / minmax(0, 1.1fr) minmax(0, 1fr) }
+.talk .said { padding: 7vh 5vw 20px 6vw; overflow: auto; scrollbar-width: none; font-size: clamp(20px, 2vw, 29px); line-height: 1.42; text-wrap: pretty }
+.said .um { color: var(--mute); text-decoration: line-through; display: inline-block; white-space: nowrap; overflow: hidden; vertical-align: bottom } .said .known { box-shadow: inset 0 -.09em var(--red) } .said .new { color: var(--red) }
+.mem { padding: 7vh 5vw 20px 1vw; overflow: auto; scrollbar-width: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; align-content: start }
+.mem section { margin-bottom: 24px } .mem h3 { font-weight: 400; font-size: 13px; color: var(--mute); margin-bottom: 6px }
+.fact { padding: 7px 0; border-top: 1px solid var(--line) } .fact b { font-weight: 500; display: block } .fact span { color: var(--mute) }
+.wave { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; gap: 22px; align-items: center; padding: 0 22px; border-top: 1px solid var(--line) }
+.wave canvas { width: 100%; height: 76px; display: block }
+.act { display: flex; gap: 8px; align-items: center }
+.go { height: 40px; padding: 0 16px; border-radius: 9px; background: var(--ink); color: #111; font-weight: 500; transition: scale .2s, opacity .2s } .go:active { scale: .96 } .go:disabled { opacity: .3 }
+.lo { height: 40px; padding: 0 12px; color: var(--mute) } .lo:hover { color: var(--ink) }
+.own { display: none; width: 100%; height: 100%; min-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: inherit; font: inherit; user-select: text; -webkit-user-select: text }
+
+.prefs { position: absolute; right: 0; top: 0; bottom: 0; width: 392px; max-width: 100%; z-index: 10; background: var(--bg); border-left: 1px solid var(--line); padding: 14px 22px 30px; overflow: auto; visibility: hidden }
+.prefs h3 { font-weight: 500; margin: 18px 0 4px; font-size: 14px }
+.say { bottom: calc(var(--tl) + 18px) }
+
+@media (max-width: 760px) {
+  :root { --tl: 132px }
+  .win { grid-template-rows: 48px minmax(0, 1fr) var(--tl) } .lights u { display: none } .lights b { margin: 0 }
+  header { grid-template-columns: auto 1fr auto; gap: 6px; padding: 0 6px 0 14px } .modes { justify-self: center } .modes button { padding: 0 9px }
+  .stage { flex-direction: column-reverse; justify-content: flex-end } .desk { width: 100% !important; flex: 1; min-height: 0; padding: 0 } .split { display: none }
+  .view { flex: none; padding: 0; gap: 0; justify-content: flex-start } .view .cam { border-radius: 0 } .about { padding: 4px 6px 4px 14px } .moves { padding: 0 14px }
+  .desk .sheet { min-height: 100%; box-shadow: none; padding-bottom: 30vh }
+  .view.blank .moves { display: none } .lights { flex-wrap: wrap } .back2 { margin: 0; font-size: 13px; min-height: 0 } .back2:not([hidden]) ~ * { display: none }
+  .who { display: none } .clips { height: 66px } .inner { inset: 0 auto 0 50%; }
+  .needle { left: 50% }
+  .talk { grid-template: minmax(0, 1fr) minmax(0, 1fr) 104px / 1fr } .talk .said { padding: 20px 18px 10px; font-size: 20px } .mem { padding: 10px 18px; grid-template-columns: 1fr; border-top: 1px solid var(--line) } .wave { padding: 0 14px; gap: 12px } .wave canvas { height: 46px } .wave .act { flex-direction: row }
+  .prefs { width: 100% }
+}
+</style>
+</head>
+<body>
+<div class="win">
+  <header>
+    <div class="lights"><u></u><u></u><u></u><b>Linie 9</b><button class="back2" hidden>Zurück zu Linie 9</button></div>
+    <nav class="modes" aria-label="Arbeitsweise"><button data-m="erzaehlen">Erzählen</button><button data-m="schreiben" aria-current="true">Schreiben</button><button data-m="bilder">Bilder</button><em></em></nav>
+    <div class="right"><button class="ib" id="demo" aria-label="Schnellbefehle vorführen" title="Schnellbefehle vorführen"></button><button class="ib" id="set" aria-label="Skript einstellen" aria-pressed="false"></button></div>
+  </header>
+  <main class="stage">
+    <div class="desk"><div id="page"></div></div>
+    <div class="split" role="separator" aria-label="Aufteilung ändern"></div>
+    <div class="view"><div id="cam"></div>
+      <div class="about"><div><b id="shot"></b> <span id="move"></span><br><span id="cap"></span></div><button class="ib" id="plan" aria-label="Kamerafahrt einstellen" aria-pressed="false"></button><button class="ib" id="play" aria-label="Kamerafahrt abspielen"></button></div>
+      <div class="moves"></div></div>
+    <aside class="prefs" aria-label="Skript einstellen"></aside>
+  </main>
+  <footer class="time" aria-label="Filmspur"><div class="inner"><div class="ruler"></div><div class="clips"></div><div class="who"></div></div><div class="needle"></div></footer>
+</div>
+<section class="talk" aria-label="Erzählen"><div class="said"><div id="said"></div><textarea class="own" placeholder="Erzähl einfach los: Worum geht es, wer kommt vor, wo spielt es? Ungeordnet ist völlig in Ordnung."></textarea></div><div class="mem"></div>
+  <div class="wave"><button class="ib" id="mic" aria-label="Beispiel anhalten oder neu starten"></button><canvas></canvas><div class="act"><button class="lo" id="mine">Selbst erzählen</button><button class="go" id="build" disabled>Grundgerüst bauen</button></div></div></section>
+<script src="gsap.min.js"></script>
+<script type="module">
+import { $, $$, ALL_SHOTS, Camera, PRESETS, Page, SCENES, SKELETON, Talk, applyPrefs, calm, demoType, esc, gsap, icon, make, mic, plotScenes, toast, mountSettings, moveName, ready } from './core.js'
+const D = calm ? 0 : 1, small = () => innerWidth <= 760
+const TONE = { an: '#7fc096', in: '#8fb6ec', at: '#f2cd3d', it: '#f4f3f0' }
+$('#set').innerHTML = icon('sliders'); $('#demo').innerHTML = icon('slash'); $('#plan').innerHTML = icon('plan'); $('#play').innerHTML = icon('play'); $('#mic').innerHTML = icon('mic', 24)
+
+/* Seite */
+const desk = $('.desk'), page = new Page($('#page'), { center: (l) => gsap.to(desk, { scrollTop: desk.scrollTop + l.getBoundingClientRect().top - desk.getBoundingClientRect().top - desk.clientHeight * 0.45, duration: 0.3 * D, ease: 'power2.out', overwrite: true }) })
+page.show(SCENES[1]); applyPrefs(page.el)
+const fit = () => { page.el.classList.toggle('slim', small()); if (!small()) page.el.style.setProperty('--in', `${Math.min(96, (desk.clientWidth - 70) / 8.27) * [.9, 1, 1.15][Number(page.el.dataset.zoom)]}px`) }
+new ResizeObserver(fit).observe(desk)
+
+/* Filmspur */
+let scenes = SCENES, shots = ALL_SHOTS, starts = [], total = 1, built = false, now = 16.01, current = -1
+const inner = $('.inner'), needle = $('.needle'), pct = (t) => `${(t / total) * 100}%`
+/** Spur aus den Szenen neu aufbauen */
+function rail() {
+  starts = []; total = 0; for (const s of shots) { starts.push(total); total += s.secs }
+  const long = (s) => s.shots.reduce((k, x) => k + x.secs, 0), first = (s) => starts[shots.findIndex((x) => x.scene === s)]
+  $('.clips').innerHTML = scenes.map((s) => `<div class="clip" data-n="${s.n}" style="left:${pct(first(s))};width:calc(${pct(long(s))} - 3px);--tone:${TONE[s.tone]}">${s.shots.map((x) => (x.id ? `<img src="img/${x.id}.jpg" alt="" draggable="false">` : '')).join('')}<span>${s.n} ${esc(s.name)}</span></div>`).join('')
+  const every = total < 30 ? 5 : 10
+  $('.ruler').innerHTML = Array.from({ length: Math.floor(total / every) + 1 }, (_, i) => `<span style="left:${pct(i * every)}">${Math.floor((i * every) / 60)}:${String((i * every) % 60).padStart(2, '0')}</span>`).join('')
+  const people = [...new Set(scenes.flatMap((s) => s.who))].slice(0, 3)
+  $('.who').innerHTML = people.map((n) => `<div>${scenes.filter((s) => s.who.includes(n)).map((s) => { let who = ''; const says = s.lines.map(([t, x], k) => { if (t === 'c') who = x; return t === 'd' && who.startsWith(n) ? k / s.lines.length : -1 }).filter((k) => k >= 0); return `<i style="left:${pct(first(s))};width:calc(${pct(long(s))} - 3px)"></i>` + says.map((k) => `<i class="say2" style="left:${pct(first(s) + k * long(s))};width:${pct(total * 0.022)}"></i>`).join('') }).join('')}<span>${esc(n[0] + n.slice(1).toLowerCase())}</span></div>`).join('')
+}
+rail()
+
+const cam = new Camera($('#cam'), { edit: true, onchange: (s) => { $('#move').textContent = moveName(s.from, s.to); mark() } })
+$('#cam').classList.add('editable')
+const mark = () => $$('.moves button').forEach((b) => b.classList.toggle('on', moveName(cam.shot.from, cam.shot.to) === (b.textContent.startsWith('Schwenk') ? `Schwenk nach ${b.textContent.split(' ')[1]}` : b.textContent.startsWith('Neigen') ? 'Neigen nach oben' : b.textContent)))
+$('.moves').innerHTML = Object.keys(PRESETS).map((k) => `<button>${k}</button>`).join('')
+$('.moves').onclick = (e) => { if (e.target.tagName === 'BUTTON') cam.preset(e.target.textContent) }
+
+/** Alles hängt an der Nadel: Bild, Kamerafahrt, Szene auf der Seite. */
+function seek(t, { page: turn = true } = {}) {
+  now = Math.max(0, Math.min(total - 0.01, t))
+  const i = starts.findLastIndex((s) => s <= now), shot = shots[i]
+  if (i !== current) {
+    const other = shots[current]?.scene !== shot.scene
+    current = i; cam.set(shot)
+    $('#shot').textContent = `${shot.id.toUpperCase()} ${shot.size}`; $('#move').textContent = shot.id ? moveName(shot.from, shot.to) : ''; $('.view').classList.toggle('blank', !shot.id); $('#cap').textContent = shot.cap; mark()
+    $$('.clip').forEach((c) => c.classList.toggle('on', c.dataset.n == shot.scene.n))
+    if (!calm) gsap.fromTo(cam.el, { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 0.28, ease: 'power3.out', clearProps: 'clipPath' })
+    if (other && turn) {
+      page.run = null
+      if (built) { const h = $$('[data-t=h]', page.body)[scenes.indexOf(shot.scene)]; if (h) gsap.to(desk, { scrollTop: h.offsetTop - 60, duration: 0.5 * D, ease: 'power3.out', overwrite: true }) } else { page.keep(); page.show(shot.scene, { reveal: true }); applyPrefs(page.el); desk.scrollTop = 0 }
+    }
+  }
+  cam.seek((now - starts[i]) / shot.secs)
+  place()
+}
+const place = () => { const w = small() ? innerWidth * 3.4 : inner.clientWidth; if (small()) { inner.style.width = `${w}px`; gsap.set(inner, { x: -(now / total) * w }); needle.style.transform = '' } else { inner.style.width = ''; gsap.set(inner, { x: 0 }); needle.style.transform = `translateX(${22 + (now / total) * inner.clientWidth}px)` } }
+const time = $('.time'); let grab = null
+time.onpointerdown = (e) => { time.setPointerCapture(e.pointerId); halt(); grab = { x: e.clientX, t: now }; if (!small()) glide(((e.clientX - 22) / inner.clientWidth) * total) }
+time.onpointermove = (e) => { if (!grab) return; if (small()) seek(grab.t - ((e.clientX - grab.x) / (innerWidth * 3.4)) * total); else { ease?.kill(); seek(((e.clientX - 22) / inner.clientWidth) * total) } }
+time.onpointerup = time.onpointercancel = () => { grab = null }
+let ease, run
+const glide = (t) => { ease?.kill(); const o = { t: now }; ease = gsap.to(o, { t, duration: 0.35 * D, ease: 'power3.out', onUpdate: () => seek(o.t), onComplete: () => seek(t) }) }
+const halt = () => { run?.kill(); run = null; $('#play').innerHTML = icon('play') }
+$('#play').onclick = () => { if (run) { halt(); return } plan(false); const o = { t: now >= total - 0.1 ? 0 : starts[current] }; $('#play').innerHTML = icon('stop'); run = gsap.to(o, { t: total, duration: (total - o.t) * 0.7, ease: 'none', onUpdate: () => seek(o.t), onComplete: halt }) }
+/* Kamera einstellen */
+let planned = false
+function plan(on) { planned = on; $('#plan').setAttribute('aria-pressed', on); if (on) $('#cam').dataset.plan = ''; else delete $('#cam').dataset.plan; cam.plan(on); gsap.to('.moves', { height: on ? 'auto' : 0, opacity: on ? 1 : 0, duration: 0.35 * D, ease: 'power3.inOut' }) }
+$('#plan').onclick = () => { halt(); plan(!planned) }
+
+/* Aufteilung: Flächen verschieben sich als Ganzes, nichts springt */
+let view = 'schreiben'
+const setMode = (m) => {
+  if (m !== view) page.run = null
+  view = m
+  $$('.modes button').forEach((b) => (b.dataset.m === m ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')))
+  const on = $('.modes [aria-current]'); gsap.to('.modes em', { x: on.offsetLeft, width: on.offsetWidth, duration: 0.4 * D, ease: 'power3.inOut' })
+  if (m === 'erzaehlen') { openTalk(); return }
+  closeTalk()
+  if (!small()) gsap.to(desk, { width: m === 'bilder' ? '34%' : '58%', duration: 0.65 * D, ease: 'power3.inOut' })
+  if (m === 'bilder') { if (!planned) plan(true) } else if (planned) plan(false)
+}
+$('.modes').onclick = (e) => { const m = e.target.dataset?.m; if (m) setMode(m) }
+const split = $('.split'); split.onpointerdown = (e) => { split.setPointerCapture(e.pointerId); split.onpointermove = (x) => { desk.style.width = `${Math.max(26, Math.min(74, (x.clientX / innerWidth) * 100))}%` } }; split.onpointerup = () => { split.onpointermove = null }
+
+/* Erzählen */
+const talkBox = $('.talk'), mem = $('.mem'), cv = $('.wave canvas'), g = cv.getContext('2d'); let level = 0, bars = [], raf, plot = null
+const group = (name) => $(`[data-g="${name}"]`, mem) ?? (mem.children.length ? 0 : mem.append(make('<div></div>'), make('<div></div>')), mem.children[/Figuren|Handlung/.test(name) ? 0 : 1]).appendChild(make(`<section data-g="${esc(name)}"><h3>${esc(name)}</h3></section>`))
+const talk = new Talk($('#said'), {
+  onlevel: (v) => { level = v },
+  onfact: ([gname, a, b], from) => {
+    const f = make(`<div class="fact"><b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ''}</div>`); group(gname).append(f)
+    if (calm) return
+    // Das Gehörte fliegt vom Wort an seinen Platz.
+    if (from && !small()) { const r = from.getBoundingClientRect(), q = f.getBoundingClientRect(); const c = make(`<div style="position:fixed;z-index:30;left:${r.left}px;top:${r.top}px;font:inherit;color:var(--red);pointer-events:none">${esc(a)}</div>`); document.body.append(c); gsap.to(c, { left: q.left, top: q.top + 7, duration: 0.6, ease: 'power3.inOut', onComplete: () => c.remove() }); gsap.from(f, { opacity: 0, duration: 0.25, delay: 0.55 }) } else gsap.from(f, { clipPath: 'inset(0 100% 0 0)', duration: 0.4, ease: 'power3.out' })
+  },
+  ondone: (scenes) => { plot = scenes?.length ? scenes : SKELETON; $('#build').disabled = false; $('#mic').innerHTML = icon('mic', 24) },
+})
+function draw() { raf = requestAnimationFrame(draw); const w = (cv.width = cv.clientWidth * 2), h = (cv.height = cv.clientHeight * 2); bars.push(level * (0.5 + Math.random() * 0.5)); level *= 0.93; const n = Math.floor(w / 8); bars = bars.slice(-n); g.fillStyle = '#ecebe8'; bars.forEach((v, i) => { const b = Math.max(2, v * h * 0.86); g.globalAlpha = 0.25 + 0.75 * (i / bars.length); g.fillRect(w - (bars.length - i) * 8, (h - b) / 2, 3, b) }) }
+function startDemo() { mem.innerHTML = ''; $('#build').disabled = true; $('.own').style.display = 'none'; $('#said').style.display = ''; $('#mine').textContent = 'Selbst erzählen'; $('#mic').innerHTML = icon('stop', 24); talk.demo() }
+let telling = false
+function openTalk() { if (telling) return; telling = true; halt(); const fresh = talkBox.style.display !== 'grid'; talkBox.style.display = 'grid'; cancelAnimationFrame(raf); draw(); if (fresh) gsap.set(talkBox, { clipPath: `inset(${talkBox.offsetHeight - time.offsetHeight}px 0px 0px 0px)` }); gsap.to(talkBox, { clipPath: 'inset(0px 0px 0px 0px)', duration: 0.6 * D, ease: 'power3.inOut', overwrite: true, onComplete: () => { if (telling) startDemo() } }) }
+function closeTalk() { if (!telling) return; telling = false; talk.stop(); mic.off(); gsap.to(talkBox, { clipPath: `inset(${talkBox.offsetHeight - time.offsetHeight}px 0px 0px 0px)`, duration: 0.5 * D, ease: 'power3.inOut', overwrite: true, onComplete: () => { if (!telling) { talkBox.style.display = 'none'; cancelAnimationFrame(raf) } } }) }
+$('#mic').onclick = () => { if (talk.live) { talk.stop(); $('#mic').innerHTML = icon('mic', 24) } else startDemo() }
+$('#mine').onclick = async (e) => {
+  const own = $('.own')
+  if (own.style.display !== 'block') { talk.stop(); $('#said').style.display = 'none'; own.style.display = 'block'; own.focus(); mem.innerHTML = ''; plot = null; $('#build').disabled = true; $('#mic').innerHTML = icon('mic', 24); e.target.textContent = 'Merken'; mic.on(own); return }
+  await mic.off()
+  if (!own.value.trim()) { mic.on(own); return }
+  e.target.textContent = 'Claude hört zu …'
+  try { $('#said').style.display = ''; own.style.display = 'none'; await talk.own(own.value); e.target.textContent = 'Selbst erzählen' } catch (x) { own.style.display = 'block'; $('#said').style.display = 'none'; e.target.textContent = 'Merken'; toast(x.message ?? 'Claude hat nicht geantwortet.') }
+}
+/** Das Gerüst wird ein eigenes Projekt. Linie 9 samt Geschriebenem bleibt erhalten. */
+function project(list, name) { ({ scenes, shots } = list); built = !!name; $('.lights b').textContent = name ?? 'Linie 9'; $('.back2').hidden = !name; current = -1; rail() }
+$('#build').onclick = () => { if (!built) page.keep(); project(plotScenes(plot), 'Grundgerüst'); page.skeleton(plot); applyPrefs(page.el); setMode('schreiben'); desk.scrollTop = 0; seek(0, { page: false }); toast('Das Grundgerüst steht. Schreib bei den grauen Zeilen weiter.') }
+$('.back2').onclick = () => { halt(); project({ scenes: SCENES, shots: ALL_SHOTS }); page.show(SCENES[1], { reveal: true }); applyPrefs(page.el); setMode('schreiben'); seek(16.01, { page: false }) }
+
+/* Einstellungen */
+let setOpen = false
+mountSettings($('.prefs'), () => [page.el], (k) => { if (k === 'zoom') fit() })
+$('#set').onclick = () => { setOpen = !setOpen; $('#set').setAttribute('aria-pressed', setOpen); gsap.set('.prefs', { visibility: 'visible' }); gsap.fromTo('.prefs', { xPercent: setOpen ? 100 : 0 }, { xPercent: setOpen ? 0 : 100, duration: 0.45 * D, ease: 'power3.inOut', onComplete: () => gsap.set('.prefs', { visibility: setOpen ? 'visible' : 'hidden' }) }) }
+$('#demo').onclick = () => { halt(); setMode('schreiben'); demoType(page) }
+addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented) return; if (setOpen) $('#set').click(); else if (telling) setMode('schreiben'); else if (run) halt(); else if (document.activeElement === page.body) page.body.blur(); else return; e.preventDefault() })
+addEventListener('resize', () => { place(); setMode($('.modes [aria-current]').dataset.m) })
+document.fonts.ready.then(() => { fit(); seek(now, { page: false }); setMode('schreiben'); ready() })
+Object.assign(window, { P: { setMode, seek, plan, glide, demo: () => demoType(page), settings: () => $('#set').click(), play: () => $('#play').click(), build: () => $('#build').click() } })
+</script>
+</body>
+</html>

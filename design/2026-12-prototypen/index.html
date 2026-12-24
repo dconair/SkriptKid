@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>SkriptKid: drei Designs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="core.css">
+<style>
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-400.woff2); font-weight: 400 }
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-500.woff2); font-weight: 500 }
+@font-face { font-family: 'Altertable'; src: url(fonts/altertable-600.woff2); font-weight: 600 }
+:root { color-scheme: light; --ui: 'Altertable', sans-serif; --ink: #141414; --mute: #5a5a58; --line: #cfcfcc; --bg: #efefed; --red: #d8341f }
+html, body { height: auto; overflow: visible } body { background: var(--bg); color: var(--ink); font: 400 17px/1.5 var(--ui); user-select: text; -webkit-user-select: text; padding: 0 clamp(16px, 3.4vw, 56px) 90px }
+h1 { font-weight: 500; font-size: clamp(32px, 4.4vw, 60px); line-height: 1.04; letter-spacing: -.02em; padding: clamp(34px, 6vh, 70px) 0 14px; text-wrap: balance }
+h2 { font-weight: 500; font-size: clamp(25px, 2.7vw, 38px); line-height: 1.12; letter-spacing: -.012em; margin: clamp(64px, 10vh, 110px) 0 10px; text-wrap: balance }
+h3 { font-weight: 600; font-size: 19px; line-height: 1.3 } p { max-width: 64ch; text-wrap: pretty } .mute { color: var(--mute) }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 32px); margin-top: 34px; align-items: start }
+.one { display: grid; gap: 12px; grid-row: span 5; grid-template-rows: subgrid } .shot { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; background: #ddd } .shot video, .shot img { width: 100%; height: 100%; object-fit: cover; display: block }
+.go { justify-self: start; min-height: 46px; padding: 0 20px; background: var(--ink); color: #fff; font-weight: 500; cursor: pointer; transition: background .2s } .go:hover { background: var(--red) }
+.one ul { padding-left: 1.1em; color: var(--mute); display: grid; gap: 3px; align-content: start } .one li::marker { color: var(--red) }
+.pick { display: inline-block; color: var(--red); font-weight: 600 }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 1.6vw, 24px); margin-top: 26px } figure img { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover } figcaption { margin-top: 8px; color: var(--mute); font-size: 15px; line-height: 1.4 } figcaption b { color: var(--ink); font-weight: 600 }
+.camtry { margin-top: 26px; max-width: 1080px } .camtry .cam { aspect-ratio: 16 / 9 } .bar { display: flex; flex-wrap: wrap; gap: 2px 20px; align-items: center; margin-top: 8px } .bar button { min-height: 44px; color: var(--mute); cursor: pointer } .bar .on { color: var(--ink); box-shadow: inset 0 -2px var(--red) } .bar .run { color: var(--ink); display: flex; gap: 8px; align-items: center; font-weight: 500; margin-right: 8px }
+table { border-collapse: collapse; width: 100%; max-width: 1080px; margin-top: 22px } td, th { text-align: left; padding: 11px 18px 11px 0; border-top: 1px solid var(--line); vertical-align: top; font-weight: 400 } th { color: var(--mute); font-size: 15px; border: 0 } code { font: 400 16px/1.4 'Courier Prime', monospace } td:first-child code { font-weight: 700; white-space: nowrap }
+.set2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px clamp(16px, 2vw, 32px); margin-top: 24px } .set2 p { color: var(--mute) }
+.over { position: fixed; inset: 0; z-index: 50; background: #0c0c0c; visibility: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) } .over iframe { width: 100%; height: 100%; border: 0; display: block; background: #0c0c0c } .over div { display: flex; align-items: center; gap: 4px; color: #fff; height: 46px; padding: 0 8px; background: #0c0c0c; font-size: 15px } .over button { min-height: 46px; padding: 0 12px; cursor: pointer; display: flex; gap: 6px; align-items: center; color: #c9c8c4 } .over button[aria-current] { color: #fff; box-shadow: inset 0 -2px #ff5b42 } .over .x { margin-right: auto; color: #fff }
+button:focus-visible { outline-offset: 2px }
+@media (max-width: 820px) { .three, .set2, .pair { grid-template-columns: 1fr } .three { gap: 48px } .one { grid-row: auto; grid-template-rows: none } td { display: block; border: 0; padding: 2px 0 } td:first-child { border-top: 1px solid var(--line); padding-top: 12px } td:last-child { padding-bottom: 12px } tr:first-child th { display: none } td:first-child code { white-space: normal } .over .x span { display: none } }
+</style>
+</head>
+<body>
+<h1>Drei Designs für SkriptKid</h1>
+<p>Die Skriptseite ist überall gleich und bleibt im Drehbuch-Standard. Neu ist alles drumherum: Aufbau, Bedienung und Bewegung. Jedes Design kannst du hier direkt bedienen, auch am Handy.</p>
+
+<section class="three">
+  <article class="one"><button class="shot" data-d="1" aria-label="Design 1 ausprobieren"><video src="vid/1.mp4" poster="vid/1.jpg" muted loop playsinline></video></button><h3>1 Schnittplatz</h3><p>Aufgebaut wie ein Schnittprogramm. Unten läuft der Film als Spur, die rote Nadel steuert Skript, Bild und Kamera gleichzeitig.</p><ul><li>Du siehst Tempo und Länge jeder Szene</li><li>Und wer wann spricht</li><li>Wirkt am technischsten</li></ul><button class="go" data-d="1">Ausprobieren</button></article>
+  <article class="one"><button class="shot" data-d="2" aria-label="Design 2 ausprobieren"><video src="vid/2.mp4" poster="vid/2.jpg" muted loop playsinline></video></button><h3>2 Ein Tisch</h3><p>Alles liegt auf einer Fläche. Du fährst wie mit einer Kamera hinein: ganzer Film, eine Szene, ein Bild. Gesteuert wird mit dem Zoomring unten.</p><ul><li>Bester Überblick über die Geschichte</li><li>Erzähltes landet als Karten auf dem Tisch</li><li>Am Handy fummeliger, bei langen Skripten am aufwendigsten</li></ul><button class="go" data-d="2">Ausprobieren</button></article>
+  <article class="one"><button class="shot" data-d="3" aria-label="Design 3 ausprobieren"><video src="vid/3.mp4" poster="vid/3.jpg" muted loop playsinline></video></button><h3>3 Kino <span class="pick">Meine Empfehlung</span></h3><p>Links schreibst du, rechts läuft das passende Bild mit. Scrollst du durchs Skript, fährt die Kamera. Das Bild beleuchtet den Raum.</p><ul><li>Am wenigsten Bedienelemente, eine Zeile für alles</li><li>Skript und Bild gehören spürbar zusammen</li><li>Funktioniert am Handy genauso gut</li></ul><button class="go" data-d="3">Ausprobieren</button></article>
+</section>
+
+<h2>Storyboard: vom Comic zum Filmbild</h2>
+<div class="pair"><figure><img src="img/alt-2a.jpg" alt="Alte Zeichnung im Comicstil"><figcaption><b>Vorher:</b> harte Tuschelinien, Comic-Gesichter</figcaption></figure><figure><img src="img/2a.jpg" alt="Neue Zeichnung in Kohle"><figcaption><b>Jetzt:</b> Kohlezeichnung mit echtem Licht und echten Proportionen</figcaption></figure></div>
+<h3 style="margin-top:44px">Drei Stile im Vergleich, gleicher Auftrag</h3>
+<div class="three" style="margin-top:14px">
+  <figure><img src="img/st-a2.jpg" alt="Zweierbild als Schwarzweißfoto"><figcaption><b>A Foto.</b> Am echtesten, hält sich aber schlecht an die Vorgabe: Oskar steht doppelt da.</figcaption></figure>
+  <figure><img src="img/st-b2.jpg" alt="Zweierbild als Kohlezeichnung"><figcaption><b>B Kohle, meine Empfehlung.</b> Halbwegs realistisch, Bildausschnitt klar, richtige Personen.</figcaption></figure>
+  <figure><img src="img/st-c2.jpg" alt="Zweierbild als gemaltes Farbbild"><figcaption><b>C Farbe, gemalt.</b> Schön, aber auch hier ist Oskar doppelt.</figcaption></figure>
+</div>
+
+<h2>Kamerabewegung sehen und einstellen</h2>
+<p>Weiß ist der Anfang, Rot das Ende. Zieh die Rahmen oder wähl eine Bewegung und spiel sie ab.</p>
+<div class="camtry"><div id="cam"></div><div class="bar"></div></div>
+
+<h2>Schnell schreiben mit Befehlen</h2>
+<p>Wie in Final Draft: Tab und Enter wechseln zwischen Handlung, Figur und Dialog. Dazu kommen Befehle. In jedem Design führt sie dir der Knopf mit dem Schrägstrich vor.</p>
+<table><tr><th>Du tippst</th><th>Im Skript steht</th></tr>
+<tr><td><code>/innen linienbus nacht 23:40 tarek oskar</code></td><td><code>INNEN. LINIENBUS – NACHT, 23:40 UHR</code><br><span class="mute">Tarek und Oskar sind als Beteiligte gemerkt.</span></td></tr>
+<tr><td><code>@ju</code></td><td><code>JUNA</code> <span class="mute">und der Cursor steht im Dialog</span></td></tr>
+<tr><td><code>Tab</code> <span class="mute">auf leerer Zeile</span></td><td><span class="mute">Schlägt die Person vor, die als Nächstes antwortet</span></td></tr>
+<tr><td><code>/durchgehend</code></td><td><code>INNEN. LINIENBUS – DURCHGEHEND</code> <span class="mute">(CONTINUOUS)</span></td></tr>
+<tr><td><code>/gedanke</code></td><td><code>JUNA (GEDANKEN)</code> <span class="mute">für innere Stimme und Denkblasen</span></td></tr>
+<tr><td><code>/off</code> <code>/telefon</code> <code>/leise</code> <code>/pause</code></td><td><span class="mute">Zusätze an Figur und Dialog</span></td></tr>
+<tr><td><code>/zeit abend</code> <code>/wer juna tarek</code></td><td><span class="mute">Ändert Tageszeit oder Beteiligte der laufenden Szene</span></td></tr></table>
+
+<h2>Was du am Skript einstellen kannst</h2>
+<div class="set2"><div><h3>Seite</h3><p>Papierformat, Szenennummern, Überschrift fett oder unterstrichen, Abstand vor Szenen, Wasserzeichen. Schrift ist Courier, eine zweite gibt es nur als Option.</p></div><div><h3>Schreiben</h3><p>Fokus auf den aktuellen Absatz, Schreibzeile bleibt mittig, Größe der Ansicht.</p></div><div><h3>Sprache</h3><p>Überschriften als INNEN / AUSSEN oder INT. / EXT. Der Text darf Deutsch und Englisch mischen.</p></div></div>
+
+<h2>Was hier echt ist und was Vorschau</h2>
+<p>Schreiben, Befehle, Kamerarahmen und Einstellungen funktionieren in den Prototypen wirklich. Gespeichert wird hier nichts. Beim Erzählen läuft zuerst ein vorbereitetes Beispiel. Mit „Selbst erzählen“ sortiert Claude deine eigene Geschichte, das läuft über dein Claude-Konto. Die Bilder sind mit dem Bildmodell gerechnet, das auch für die App geplant ist. In der echten App ist von alldem noch nichts eingebaut, das kommt nach deiner Wahl.</p>
+
+<div class="over" role="dialog" aria-label="Prototyp"><div><button class="x"></button><button data-d="1">1 Schnittplatz</button><button data-d="2">2 Tisch</button><button data-d="3">3 Kino</button></div><iframe title="Prototyp" allow="microphone"></iframe></div>
+<script src="gsap.min.js"></script>
+<script type="module">
+import { $, $$, ALL_SHOTS, Camera, PRESETS, calm, gsap, icon, moveName } from './core.js'
+const over = $('.over'), frame = $('iframe')
+$('.x').innerHTML = `${icon('back')}<span>Zur Übersicht</span>`; $('.x').setAttribute('aria-label', 'Zur Übersicht')
+let last = null, shown = null
+const mark2 = (d) => $$('[data-d]', over).forEach((b) => b.toggleAttribute('aria-current', b.dataset.d === d))
+// Rahmen ohne eigenen Verlaufseintrag laden, sonst blättert „Zurück“ durch die Prototypen.
+const load = (d) => { shown = d; frame.contentWindow.location.replace(d ? new URL(`${d}.html`, location.href).href : 'about:blank') }
+frame.onload = () => { if (shown) frame.contentWindow.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) leave() }) }
+const open = (d, from) => {
+  if (shown !== d) load(d); mark2(d)
+  if (over.style.visibility === 'visible') return
+  last = from; history.pushState({ proto: 1 }, ''); document.documentElement.style.overflow = 'hidden'
+  const r = (from ?? document.body).getBoundingClientRect(); over.style.visibility = 'visible'
+  if (!calm) gsap.fromTo(over, { clipPath: `inset(${Math.max(0, r.top)}px ${Math.max(0, innerWidth - r.right)}px ${Math.max(0, innerHeight - r.bottom)}px ${Math.max(0, r.left)}px)` }, { clipPath: 'inset(0px 0px 0px 0px)', duration: 0.6, ease: 'power3.inOut', overwrite: true })
+  $('.x').focus({ preventScroll: true })
+}
+const close = () => {
+  if (over.style.visibility !== 'visible' || !shown) return
+  shown = null; const end = () => { if (shown) return; over.style.visibility = 'hidden'; load(null); document.documentElement.style.overflow = ''; last?.focus({ preventScroll: true }) }
+  if (calm) end(); else gsap.to(over, { clipPath: 'inset(100% 0px 0px 0px)', duration: 0.45, ease: 'power3.in', overwrite: true, onComplete: end })
+}
+/** Schließen läuft über den Verlauf, damit die Zurück-Taste dasselbe tut. */
+const leave = () => { if (history.state?.proto) { history.back(); setTimeout(close, 350) } else close() }
+addEventListener('popstate', close)
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) open(b.dataset.d, over.contains(b) ? null : b.closest('.one').querySelector('.shot')) }); $('.x').onclick = leave
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && over.style.visibility === 'visible') leave() })
+new IntersectionObserver((l) => l.forEach((x) => { const v = x.target; if (calm) v.controls = true; else if (x.isIntersecting) v.play().catch(() => {}); else v.pause() }), { threshold: 0.3 }).observe($$('video')[0]); $$('video').slice(1).forEach((v) => new IntersectionObserver(([x]) => { if (calm) v.controls = true; else if (x.isIntersecting) v.play().catch(() => {}); else v.pause() }, { threshold: 0.3 }).observe(v))
+/* Kamera zum Anfassen */
+const cam = new Camera($('#cam'), { edit: true, onchange: () => mark() }).set(ALL_SHOTS.find((s) => s.id === '1a')), bar = $('.bar')
+cam.el.classList.add('editable'); cam.el.dataset.plan = ''; cam.m = 0; cam.draw()
+bar.innerHTML = `<button class="run">${icon('play')}Abspielen</button>` + Object.keys(PRESETS).map((k) => `<button data-p="${k}">${k}</button>`).join('')
+const mark = () => { const n = moveName(cam.shot.from, cam.shot.to).replace('nach ', ''); $$('[data-p]', bar).forEach((b) => b.classList.toggle('on', b.dataset.p === n || (b.dataset.p === 'Neigen hoch' && n === 'Neigen oben'))) }; mark()
+const run = () => cam.tween({ m: 1, t: 0, duration: 0.6, ease: 'power3.inOut', onComplete: () => cam.play(() => gsap.delayedCall(0.7, () => cam.plan(true))) })
+bar.onclick = (e) => { const p = e.target.dataset.p; if (p) { cam.preset(p); gsap.delayedCall(calm ? 0 : 0.8, run) } else if (e.target.closest('.run')) run() }
+document.documentElement.dataset.ready = '1'
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>SkriptKid, Design 3: Kino</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="core.css">
+<style>
+@font-face { font-family: 'Route 159'; src: url(fonts/route-400.woff2); font-weight: 400 }
+@font-face { font-family: 'Route 159'; src: url(fonts/route-600.woff2); font-weight: 600 }
+@font-face { font-family: 'Sporting Grotesque'; src: url(fonts/sporting.woff2) }
+:root { color-scheme: dark; --ui: 'Route 159', sans-serif; --big: 'Sporting Grotesque', sans-serif; --ink: #f3f1ec; --mute: #bab7b0; --red: #ff5b42; --pop: #101010; --pop-ink: #f3f1ec; --pop-on: rgb(255 255 255 / .14); --seg: rgb(255 255 255 / .17) }
+body { background: #050505; color: var(--ink); font: 400 16px/1.35 var(--ui) }
+/* Der Raum: Licht vom laufenden Bild, sonst schwarz */
+.room { position: fixed; inset: -12%; filter: blur(46px) saturate(1.25) brightness(.52) } .room canvas { position: absolute; width: 100%; height: 100% }
+.film { position: fixed; left: 0; top: 0; overflow: hidden; background: #000 }
+.film > .cam { position: absolute; inset: 0; background: #000 }
+.paper { position: fixed; left: 0; top: 0; bottom: 0; width: 46vw; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; background: #fff }
+.paper .sheet { width: 100% !important; min-height: 0; padding-top: 38vh; padding-bottom: 62vh } .paper .pn { display: none }
+.under { position: fixed; display: flex; align-items: center; gap: 6px; height: 46px } .under p { flex: 1; min-width: 0; color: var(--mute) } .under b { color: var(--ink); font-weight: 600 }
+.ib { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 50%; transition: background .2s, scale .2s } .ib:hover { background: rgb(255 255 255 / .14) } .ib:active { scale: .9 } .ib[aria-pressed=true] { color: var(--red) }
+.moves { position: fixed; display: flex; flex-wrap: wrap; gap: 0 20px; opacity: 0; visibility: hidden } .moves button { min-height: 38px; color: var(--mute) } .moves button:hover, .moves .on { color: var(--ink) } .moves .on { box-shadow: inset 0 -2px var(--red) }
+.top { position: fixed; right: 14px; top: calc(12px + env(safe-area-inset-top)); display: flex; align-items: center; z-index: 6 } .top span { margin-right: 10px }
+
+/* Eine Zeile für alles: tippen oder sprechen */
+.cue { position: fixed; z-index: 8; display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 8px; background: #0b0b0b; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .17) }
+.cue input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 17px; user-select: text; -webkit-user-select: text } .cue input::placeholder { color: var(--mute) } .cue:focus-within { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .6) }
+.cue output { position: absolute; left: 0; right: 0; bottom: 100%; padding: 13px 18px 12px; background: #fff; color: #161616; font: 700 15px/1.25 'Courier Prime', monospace; clip-path: inset(100% 0 0 0) } .cue output small { display: block; font: 400 13px/1.3 var(--ui); color: #55534f; margin-top: 5px }
+
+/* Szenen als Striche am Rand, so lang wie die Szene */
+.cuts { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 5; display: grid; gap: 7px } .cuts button { position: relative; width: 34px; display: flex; justify-content: flex-end } .cuts button::before { content: ''; width: 5px; height: 100%; background: rgb(255 255 255 / .35); transition: width .35s, background .35s } .cuts [aria-current]::before { width: 14px; background: var(--red) } .cuts button:hover::before { width: 14px }
+.cuts span { position: absolute; right: 34px; top: 50%; translate: 8px -50%; white-space: nowrap; opacity: 0; transition: .25s; padding: 5px 10px; background: #0b0b0b; pointer-events: none } .cuts button:hover span, .cuts button:focus-visible span { opacity: 1; translate: 0 -50% }
+
+.stop { position: fixed; z-index: 9; right: 14px; top: calc(12px + env(safe-area-inset-top)); background: rgb(0 0 0 / .6); visibility: hidden; opacity: 0 }
+.own::placeholder { color: var(--mute); opacity: 1 } .top .back2 { margin: 0 18px 0 0 } .say { bottom: calc(100px + env(safe-area-inset-bottom)) }
+.sub { position: fixed; left: 50%; translate: -50% 0; bottom: 116px; z-index: 5; width: min(900px, calc(100vw - 48px)); text-align: center; font: 400 clamp(19px, 2vw, 27px)/1.36 var(--big); text-shadow: 0 0 2px #000, 0 1px 14px #000; pointer-events: none; text-wrap: balance }
+.sub .line { background: rgb(0 0 0 / .72); padding: .16em .5em; box-decoration-break: clone; -webkit-box-decoration-break: clone; text-shadow: none }
+.sub.long { height: 4.08em; overflow: hidden }
+.sub .um { color: #cfcdc7; text-decoration: line-through; display: inline-block; white-space: nowrap; overflow: hidden; vertical-align: bottom } .sub .known { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: .08em; text-underline-offset: .22em } .sub .new { color: #ff9a88 }
+/* Gemerktes läuft wie ein Vorspann über das Bild */
+.credits { position: fixed; inset: 0 0 260px; z-index: 4; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; visibility: hidden; opacity: 0; display: flex; flex-direction: column; padding: 60px 6vw 0 } .credits section:first-child { margin-top: auto !important }
+.credits section { flex: none; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 26px; margin-top: 20px } .credits h3 { font-weight: 400; font-size: 16px; text-align: right; color: var(--mute); padding-top: 3px } .credits div div { margin-bottom: 7px } .credits b { font: 400 19px/1.25 var(--big) } .credits span { color: var(--mute); margin-left: .7em }
+.after { position: fixed; z-index: 8; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 8px; align-items: center; visibility: hidden; opacity: 0 } .go { height: 52px; padding: 0 22px; background: var(--ink); color: #0b0b0b; font-weight: 600; white-space: nowrap; transition: opacity .3s, scale .2s } .go:active { scale: .97 } .go:disabled { opacity: .3 } .lo { height: 52px; padding: 0 14px; white-space: nowrap }
+.pulse { width: 44px; height: 44px; border-radius: 50%; background: var(--red); display: grid; place-items: center; color: #140300 }
+.own { position: fixed; z-index: 7; left: 50%; top: 14vh; translate: -50% 0; width: min(820px, calc(100vw - 40px)); height: 52vh; display: none; background: none; border: 0; outline: 0; color: inherit; font: 400 24px/1.4 var(--big); resize: none; user-select: text; -webkit-user-select: text }
+
+.prefs { position: fixed; z-index: 9; right: 0; top: 0; bottom: 0; width: 420px; max-width: 100vw; background: #0b0b0b; padding: 66px 26px 30px; overflow: auto; visibility: hidden } .prefs h3 { font-weight: 600; margin: 16px 0 4px; font-size: 16px } .prefs .seg button { font-size: 14px } .prefs .seg em { border-radius: 0 }
+.top.up { z-index: 10 }
+@media (max-height: 860px) and (min-width: 761px) { .credits { inset: 0 0 236px; padding-top: 20px } .credits section { margin-top: 12px } .credits div div { margin-bottom: 3px } .credits b { font-size: 17px } }
+@media (max-width: 760px) {
+  .paper { width: 100vw; top: calc(52px + 56.25vw + 46px); bottom: calc(76px + env(safe-area-inset-bottom)) } .paper .sheet { padding-top: 24px; padding-bottom: 50vh } .cuts { display: none } .top { left: 16px; right: 6px; top: 2px; height: 50px } .top span { flex: 1 } .top .back2 { order: 1; margin: 0 6px 0 0; font-size: 14px }
+  .credits { inset: 50px 0 300px; padding: 0 18px } .credits section { grid-template-columns: 82px 1fr; gap: 0 14px; margin-top: 12px } .credits b { font-size: 15px } .credits span { font-size: 14px } .credits h3 { font-size: 14px } .sub { bottom: 104px } .cue input { font-size: 16px } .after { gap: 4px } .go { padding: 0 12px; font-size: 15px } .lo { padding: 0 5px; font-size: 15px }
+  .moves { gap: 0 14px; font-size: 14px }
+}
+</style>
+</head>
+<body>
+<div class="room"><canvas width="48" height="27"></canvas><canvas width="48" height="27"></canvas></div>
+<div class="film"><div id="cam"></div></div>
+<div class="under"><p></p><button class="ib" id="plan" aria-label="Kamerafahrt einstellen" aria-pressed="false"></button><button class="ib" id="play" aria-label="Film im Vollbild abspielen"></button></div>
+<div class="moves"></div>
+<div class="paper"><div id="page"></div></div>
+<div class="top"><button class="back2" hidden>Zurück zu Linie 9</button><span>Linie 9</span><button class="ib" id="demo" aria-label="Schnellbefehle vorführen" title="Schnellbefehle vorführen"></button><button class="ib" id="set" aria-label="Skript einstellen" aria-expanded="false"></button></div>
+<nav class="cuts" aria-label="Szenen"></nav>
+<form class="cue"><button type="button" class="ib" id="talk" aria-label="Geschichte erzählen" title="Geschichte erzählen"></button><input aria-label="Szene setzen" placeholder="Szene setzen: innen leitstelle nacht juna" autocomplete="off" spellcheck="false"><output></output></form>
+<button class="ib stop" id="stop" aria-label="Vollbild beenden"></button><div class="credits"></div><div class="sub" aria-live="off"></div>
+<textarea class="own" placeholder="Erzähl einfach los: Worum geht es, wer kommt vor, wo spielt es?"></textarea>
+<div class="after"><button id="mic" aria-label="Beispiel anhalten oder neu starten"><span class="pulse"></span></button><button class="lo" id="mine">Selbst erzählen</button><button class="go" id="build" disabled>Grundgerüst bauen</button><button class="ib" id="quit" aria-label="Zurück zum Skript"></button></div>
+<aside class="prefs" aria-label="Skript einstellen"></aside>
+<script src="gsap.min.js"></script>
+<script type="module">
+import { $, $$, ALL_SHOTS, Camera, PRESETS, Page, SCENES, SKELETON, Talk, applyPrefs, calm, demoType, esc, gsap, icon, make, mic, plotScenes, toast, mountSettings, moveName, readScene, ready } from './core.js'
+const D = calm ? 0 : 1, small = () => innerWidth <= 760
+for (const [id, n] of [['plan', 'plan'], ['play', 'play'], ['demo', 'slash'], ['set', 'sliders'], ['talk', 'mic'], ['quit', 'close'], ['stop', 'close']]) $(`#${id}`).innerHTML = icon(n, 22)
+$('.pulse').innerHTML = icon('mic', 22)
+const paper = $('.paper'), film = $('.film'), under = $('.under'), cue = $('.cue'), sub = $('.sub'), moves = $('.moves')
+let scenes = SCENES, shots = ALL_SHOTS, built = false, linie = ''
+const page = new Page($('#page'), { center: (l) => gsap.to(paper, { scrollTop: l.offsetTop - paper.clientHeight * 0.42, duration: 0.3 * D, ease: 'power2.out', overwrite: true }) }); page.showAll(SCENES, ALL_SHOTS); applyPrefs(page.el)
+const cam = new Camera($('#cam'), { edit: true, onchange: () => label() }); cam.el.classList.add('editable')
+
+/* Bild und Raumlicht */
+let shot = -1, side = 0; const lights = $$('.room canvas'), stills = Object.fromEntries(ALL_SHOTS.map((s) => [s.id, Object.assign(new Image(), { src: `img/${s.id}.jpg` })]))
+const label = () => { const s = cam.shot, n = s.id ? moveName(s.from, s.to) : ''; $('p', under).innerHTML = `<b>${esc(s.size)}</b> ${esc(n)}`; $$('button', moves).forEach((b) => b.classList.toggle('on', b.textContent === n.replace('nach ', '') || (b.textContent === 'Neigen hoch' && n === 'Neigen oben'))) }
+function light(i) { const a = lights[side], b = lights[(side = 1 - side)], im = stills[shots[i].id], g = b.getContext('2d'), put = () => g.drawImage(im, 0, 0, 48, 27); if (!im) { g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, 48, 27) } else if (im.complete) put(); else im.onload = put; gsap.to(b, { opacity: 1, duration: 0.9 * D, ease: 'power1.inOut' }); gsap.to(a, { opacity: 0, duration: 0.9 * D, ease: 'power1.inOut' }) }
+function cut(i, quick) {
+  if (i === shot) return
+  const scene = shots[shot]?.scene !== shots[i].scene; shot = i; cam.set(shots[i]); label(); light(i)
+  // Neue Szene: Die Blende geht von der Mitte auf. Gleiche Szene: harter Schnitt, wie im Film.
+  if (scene && !calm && !quick) gsap.fromTo(film, { clipPath: 'inset(50% 0% 50% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.7, ease: 'power3.inOut' })
+  $$('.cuts button').forEach((b, k) => b.toggleAttribute('aria-current', scenes[k] === shots[i].scene))
+}
+/* Lesen bewegt die Kamera: Die Stelle im Skript bestimmt Bild und Fahrt. */
+let marks = [], mode = 'page'; const measure = () => { marks = $$('[data-s]', page.body).map((p) => ({ i: Number(p.dataset.s), top: p.offsetTop })) }
+const follow = { t: 0 }
+function read() {
+  if (mode !== 'page' || !marks.length) return
+  const y = paper.scrollTop + paper.clientHeight * (small() ? 0.2 : 0.42), k = Math.max(0, marks.findLastIndex((m) => m.top <= y)), m = marks[k], end = marks[k + 1]?.top ?? m.top + 260, t = Math.max(0, Math.min(1, (y - m.top) / (end - m.top)))
+  if (m.i !== shot) { gsap.killTweensOf(follow); cut(m.i); follow.t = t; cam.seek(t); return }
+  if (planned) return
+  gsap.to(follow, { t, duration: 0.5 * D, ease: 'power2.out', overwrite: true, onUpdate: () => cam.seek(follow.t) })
+}
+paper.addEventListener('scroll', read, { passive: true })
+const toScene = (k) => { const m = marks.find((x) => shots[x.i]?.scene === scenes[k]); if (m) gsap.to(paper, { scrollTop: m.top - paper.clientHeight * (small() ? 0.12 : 0.36), duration: 0.9 * D, ease: 'power3.inOut' }) }
+const cuts = () => { $('.cuts').innerHTML = scenes.map((s) => `<button style="height:${s.shots.reduce((n, x) => n + x.secs, 0) * 3.4}px" aria-label="${esc(s.name)}"><span>${esc(s.name)}</span></button>`).join(''); $$('.cuts button').forEach((b, k) => { b.onclick = () => (mode === 'film' ? 0 : toScene(k)) }) }
+cuts()
+
+/* Zwei Zustände: Seite und Leinwand. Dazwischen wächst das Bild. */
+const spot = () => { const W = innerWidth, H = innerHeight; if (mode === 'page') { if (small()) return { left: 0, top: 52, width: W, height: W * 9 / 16 }; const l = W * 0.46, w = W - l - 104, h = w * 9 / 16; return { left: l + 46, top: (H - h) / 2 - 34, width: w, height: h } } const h = Math.min(H, W * 9 / 16), w = h * 16 / 9; return { left: (W - w) / 2, top: small() ? (H - h) * 0.4 : (H - h) / 2, width: w, height: h } }
+function layout(time = 0.95) {
+  const s = spot(), d = time * D, on = mode === 'page', e = 'power3.inOut'
+  gsap.to(film, { ...s, duration: d, ease: e }); gsap.to(paper, { xPercent: on ? 0 : -100, duration: d, ease: e })
+  gsap.to([under, '.cuts', '.top', cue], { autoAlpha: on ? 1 : 0, duration: 0.3 * D, delay: on ? d * 0.6 : 0 })
+  gsap.to('#stop', { autoAlpha: mode === 'film' ? 1 : 0, duration: 0.3 * D })
+  const p = mode === 'page' ? s : spot(); gsap.set(under, { left: p.left + (small() ? 14 : 0), top: p.top + p.height + (small() ? 0 : 6), width: p.width - (small() ? 18 : 0) }); gsap.set(moves, { left: p.left + (small() ? 14 : 0), top: p.top + p.height + (small() ? 44 : 52), width: p.width })
+  gsap.set(cue, small() ? { left: 8, width: innerWidth - 16, bottom: 'calc(8px + env(safe-area-inset-bottom))' } : { left: p.left, width: p.width, bottom: 26 })
+}
+const fit = () => { page.el.classList.toggle('slim', small()); page.el.style.setProperty('--in', `${Math.min(96, (paper.clientWidth / 8.27) * [0.92, 1, 1.12][Number(page.el.dataset.zoom)])}px`); measure() }
+let planned = false
+const plan = (on) => { planned = on; $('#plan').setAttribute('aria-pressed', on); if (on) cam.el.dataset.plan = ''; else delete cam.el.dataset.plan; cam.plan(on); gsap.to(moves, { autoAlpha: on ? 1 : 0, y: on ? 0 : -8, duration: 0.3 * D }); if (small()) gsap.to(paper, { paddingTop: on ? 74 : 0, duration: 0.3 * D }) }
+$('#plan').onclick = () => plan(!planned)
+moves.innerHTML = Object.keys(PRESETS).map((k) => `<button>${k}</button>`).join(''); moves.onclick = (e) => { if (e.target.tagName === 'BUTTON') cam.preset(e.target.textContent) }
+
+/* Film im Vollbild, der Dialog als Untertitel */
+let run = null
+let soon = null
+const leave = () => { soon?.kill(); if (run) run.stop = true; run = null; talk.stop(); mic.off(); sub.innerHTML = ''; sub.classList.remove('long'); gsap.to(['.credits', '.after'], { autoAlpha: 0, duration: 0.3 * D, overwrite: true }); $('.own').style.display = 'none'; gsap.to([cam.el, '.room'], { opacity: 1, duration: 0.4 * D }); mode = 'page'; layout(); shot = -1; read() }
+$('#play').onclick = async () => {
+  if (!shots.some((s) => s.id)) { toast('Für diese Geschichte gibt es noch keine Bilder.'); return }
+  page.run = null; plan(false); mode = 'film'; layout(); const me = (run = {}), from = shot; await new Promise((r) => setTimeout(r, 900 * D))
+  for (let i = from; i < shots.length; i++) { if (me.stop) return; cut(i); const s = shots[i].scene, k = s.shots.indexOf(shots[i]), says = s.lines.filter(([t]) => t === 'd'), n = Math.ceil(says.length / s.shots.length), mine = says.slice(k * n, k * n + n); mine.forEach(([, x], j) => gsap.delayedCall((shots[i].secs * 0.6 * j) / mine.length + 0.3, () => { if (!me.stop) sub.innerHTML = `<span class="line">${esc(x)}</span>` })); await new Promise((r) => cam.play(r)); if (me.stop) return; sub.textContent = '' }
+  leave()
+}
+$('#stop').onclick = () => leave()
+film.onclick = () => { if (mode === 'film') leave() }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (open) { e.preventDefault(); $('#set').click() } else if (mode !== 'page') { e.preventDefault(); leave() } else if (planned) { e.preventDefault(); plan(false) } else if (e.target.closest?.('[contenteditable],input')) { e.preventDefault(); e.target.blur() } } if (e.key === '/' && mode === 'page' && !e.target.closest('[contenteditable],input,textarea')) { e.preventDefault(); $('input', cue).focus() } })
+
+/* Eingabezeile: versteht Szene, Zeit, Uhrzeit und Personen in einem Satz */
+const field = $('input', cue), out = $('output', cue); let shown = false
+const parse = () => { const v = field.value.trim().replace(/^\//, ''); if (!v) return null; const s = readScene(/^(innen|außen|aussen|int|ext)\b/i.test(v) ? v : `innen ${v}`); return s.loc || s.time ? s : null }
+const headline = (s) => `${s.place}. ${s.loc || '…'}${s.time ? ` – ${s.time}` : ''}${s.clock ? `, ${s.clock} UHR` : ''}`
+field.oninput = () => { const s = parse(); if (s) out.innerHTML = `${esc(headline(s))}<small>${s.who.length ? `Mit ${esc(s.who.join(', '))}. ` : ''}Enter setzt die Szene.</small>`; if (!!s !== shown) { shown = !!s; gsap.to(out, { clipPath: shown ? 'inset(0% 0 0 0)' : 'inset(100% 0 0 0)', duration: 0.3 * D, ease: 'power3.out' }) } }
+cue.onsubmit = (e) => { e.preventDefault(); const s = parse(); if (!s) return; const next = $$('[data-t=h]', page.body).find((h) => h.offsetTop > paper.scrollTop + paper.clientHeight * 0.45), p = document.createElement('p'); next ? next.before(p) : page.body.append(p); field.value = ''; field.oninput(); page.setScene(p, s); measure(); gsap.to(paper, { scrollTop: p.offsetTop - paper.clientHeight * 0.36, duration: 0.7 * D, ease: 'power3.inOut' }) }
+
+/* Erzählen: Gesprochenes als Untertitel, Gemerktes als Vorspann, der Ort als Licht */
+const credits = $('.credits'); let plot = null; const LIGHT = { 'Haltestelle am Deich': '1a', Leitstelle: '2a', TAREK: '3a', Endstation: '5a' }
+const talk = new Talk(sub, { onlevel: (v) => gsap.to('.pulse', { scale: 0.72 + v * 0.45, duration: 0.12 }),
+  onfact: ([g, a, b]) => { let s = $(`[data-g="${g}"]`, credits); if (!s) { s = make(`<section data-g="${esc(g)}"><h3>${esc(g)}</h3><div></div></section>`); credits.append(s) } const r = make(`<div><b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ''}</div>`); s.lastElementChild.append(r); if (!calm) gsap.from(r, { opacity: 0, y: 14, duration: 0.6, ease: 'power3.out' }); const i = ALL_SHOTS.findIndex((x) => x.id === LIGHT[a]); if (i >= 0 && !built) { cut(i); cam.play() } credits.scrollTop = 1e6 },
+  ondone: (sc) => { plot = sc?.length ? sc : SKELETON; $('#build').disabled = false } })
+function startDemo() { if (mode !== 'talk') return; plot = null; credits.innerHTML = ''; $('#build').disabled = true; $('.own').style.display = 'none'; sub.style.display = ''; $('#mine').textContent = 'Selbst erzählen'; talk.demo() }
+$('#talk').onclick = () => { page.run = null; plan(false); mode = 'talk'; layout(); gsap.to(cam.el, { opacity: 0.28, duration: 0.8 * D }); gsap.to('.room', { opacity: 0.35, duration: 0.8 * D }); sub.classList.add('long'); gsap.to(['.credits', '.after'], { autoAlpha: 1, duration: 0.4 * D, delay: 0.5 * D, overwrite: true }); soon = gsap.delayedCall(0.9 * D, startDemo) }
+$('#mic').onclick = () => (talk.live ? talk.stop() : startDemo()); $('#quit').onclick = leave
+$('#mine').onclick = async (e) => { const o = $('.own'); if (o.style.display !== 'block') { talk.stop(); credits.innerHTML = ''; plot = null; $('#build').disabled = true; sub.style.display = 'none'; o.style.display = 'block'; o.focus(); e.target.textContent = 'Merken'; mic.on(o); return } await mic.off(); if (!o.value.trim()) { mic.on(o); return } e.target.textContent = 'Claude hört zu …'; o.style.display = 'none'; sub.style.display = ''; try { await talk.own(o.value); sub.scrollTop = 1e6; e.target.textContent = 'Selbst erzählen' } catch (x) { sub.textContent = x.message ?? 'Claude hat nicht geantwortet.'; o.style.display = 'block'; e.target.textContent = 'Merken' } }
+/** Das Gerüst wird ein eigenes Projekt. Linie 9 samt Geschriebenem bleibt erhalten. */
+function project(list, name) { ({ scenes, shots } = list); built = !!name; $('.top span').textContent = name ?? 'Linie 9'; $('.back2').hidden = !name; cuts(); shot = -1; paper.scrollTop = 0; applyPrefs(page.el); measure() }
+$('#build').onclick = () => { if (!built) linie = page.body.innerHTML; page.skeleton(plot); const list = plotScenes(plot); page.tag(list.scenes, list.scenes.map((s) => s.shots[0]), list.shots); project(list, 'Grundgerüst'); leave(); toast('Das Grundgerüst steht. Schreib bei den grauen Zeilen weiter.') }
+$('.back2').onclick = () => { page.body.innerHTML = linie; page.past = []; project({ scenes: SCENES, shots: ALL_SHOTS }); read() }
+
+let open = false
+mountSettings($('.prefs'), () => [page.el], () => fit())
+$('#set').onclick = () => { open = !open; $('#set').setAttribute('aria-expanded', open); $('#set').innerHTML = icon(open ? 'close' : 'sliders', 22); $('.top').classList.add('up'); gsap.set('.prefs', { visibility: 'visible' }); gsap.fromTo('.prefs', { clipPath: open ? 'inset(0 0 0 100%)' : 'inset(0 0 0 0%)' }, { clipPath: open ? 'inset(0 0 0 0%)' : 'inset(0 0 0 100%)', duration: 0.45 * D, ease: 'power3.inOut', onComplete: () => gsap.set('.prefs', { visibility: open ? 'visible' : 'hidden' }) }) }
+$('#demo').onclick = () => demoType(page)
+new ResizeObserver(() => { measure(); read() }).observe(page.body)
+addEventListener('resize', () => { fit(); layout(0); read() })
+document.fonts.ready.then(() => { fit(); const s = spot(); gsap.set(film, s); layout(0); gsap.set([under, cue, '.cuts', '.top'], { autoAlpha: 1 }); read(); if (!calm) gsap.from(paper, { xPercent: -100, duration: 0.9, ease: 'power3.out' }); ready() })
+Object.assign(window, { P: { scene: toScene, plan, talk: () => $('#talk').click(), build: () => $('#build').click(), play: () => $('#play').click(), demo: () => demoType(page), settings: () => $('#set').click(), type: (v) => { field.value = v; field.oninput() }, scroll: (y, t) => gsap.to(paper, { scrollTop: y, duration: t, ease: 'sine.inOut' }), leave } })
+</script>
+</body>
+</html>

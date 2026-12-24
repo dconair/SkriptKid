@@ -1,0 +1,84 @@
+/* Drehbuchseite im Standard: Courier 12 Punkt, 10 Zeichen je Zoll, feste Ränder. --in ist ein Zoll. */
+@font-face { font-family: 'Courier Prime'; src: url(fonts/CourierPrime-Regular.ttf); font-weight: 400 }
+@font-face { font-family: 'Courier Prime'; src: url(fonts/CourierPrime-Bold.ttf); font-weight: 700 }
+@font-face { font-family: 'iA Writer Duo'; src: url(fonts/duo-400.woff2); font-weight: 400 }
+@font-face { font-family: 'iA Writer Duo'; src: url(fonts/duo-700.woff2); font-weight: 700 }
+* { box-sizing: border-box; margin: 0 }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none }
+body { -webkit-user-select: none; user-select: none; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; text-align: inherit }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--red); outline-offset: 3px }
+.i { display: block; flex: none }
+.sheet { --in: 72px; position: relative; width: calc(8.27 * var(--in)); min-height: calc(11.69 * var(--in)); padding: calc(1 * var(--in)) calc(1 * var(--in)) calc(1 * var(--in)) calc(1.5 * var(--in)); background: #fff; color: #161616; font: 400 calc(var(--in) / 6)/1 'Courier Prime', Courier, monospace; font-variant-ligatures: none }
+.sheet[data-format='1'] { width: calc(8.5 * var(--in)); min-height: calc(11 * var(--in)) }
+.sheet[data-font='1'] { font-family: 'iA Writer Duo', monospace; letter-spacing: -.02em }
+.sheet .pn { position: absolute; top: calc(.5 * var(--in)); right: calc(1 * var(--in)) }
+.sheet .mark { display: none; position: absolute; inset: 0; pointer-events: none; overflow: hidden }
+.sheet[data-mark='1'] .mark { display: block }
+.sheet .mark::before { content: 'ENTWURF'; position: absolute; left: 50%; top: 50%; font-size: calc(1.3 * var(--in)); font-weight: 700; color: rgb(0 0 0 / .06); transform: translate(-50%, -50%) rotate(-52deg) }
+.body { outline: 0; width: calc(6 * var(--in)); max-width: 100%; user-select: text; -webkit-user-select: text; caret-color: #d2341f; cursor: text; white-space: pre-wrap; overflow-wrap: break-word }
+.body p { position: relative; margin-top: 1em; min-height: 1em }
+.body p:first-child { margin-top: 0 }
+.body [data-t=h] { font-weight: 700; text-transform: uppercase; margin-top: 2em }
+.sheet[data-head='0'] [data-t=h] { font-weight: 400 }
+.sheet[data-head='2'] [data-t=h] { font-weight: 400; text-decoration: underline; text-underline-offset: .15em }
+.sheet[data-gap='0'] [data-t=h]:not(:first-child) { margin-top: 1em }
+.sheet[data-gap='1'] [data-t=h]:not(:first-child) { margin-top: 2em }
+.body [data-t=h]::before, .body [data-t=h]::after { content: attr(data-n); position: absolute; top: 0; font-weight: inherit; text-decoration: none }
+.body [data-t=h]::before { left: calc(-.6 * var(--in)) }
+.body [data-t=h]::after { right: calc(-.5 * var(--in)) }
+.sheet[data-numbers='0'] [data-t=h]::before, .sheet[data-numbers='0'] [data-t=h]::after, .sheet[data-numbers='1'] [data-t=h]::after { content: none }
+.body [data-t=c] { padding-left: calc(2 * var(--in)); text-transform: uppercase }
+.body [data-t=p] { padding: 0 calc(1.5 * var(--in)) 0 calc(1.5 * var(--in)); margin-top: 0 }
+.body [data-t=d] { padding: 0 calc(1.5 * var(--in)) 0 calc(1 * var(--in)); margin-top: 0 }
+.body [data-t=t] { text-align: right; text-transform: uppercase }
+.body .guide::before { content: attr(data-guide); color: #767674 }
+.body .guide br { display: none }
+.body .draft { color: #6a6a68 }
+.sheet[data-focus='1'] .body:focus p { opacity: .28; transition: opacity .3s }
+.sheet[data-focus='1'] .body:focus p.now { opacity: 1 }
+
+/* Schmale Fassung fürs Telefon: gleiche Regeln, kleinere Einzüge */
+.sheet.slim { width: 100%; min-height: 0; padding: 30px 20px 60px 34px; font-size: 13.5px; line-height: 1.15; box-shadow: none }
+.slim .pn { top: 10px; right: 16px } .slim .body { width: 100% } .slim [data-t=c] { padding-left: 32% } .slim [data-t=p] { padding: 0 8% 0 24% } .slim [data-t=d] { padding: 0 8% 0 14% } .slim [data-t=h]::before { left: -20px } .slim [data-t=h]::after { content: none }
+
+.menu { position: fixed; z-index: 90; width: min(400px, calc(100vw - 16px)); max-height: 320px; overflow: auto; padding: 6px; border-radius: 12px; background: var(--pop); color: var(--pop-ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / .3), 0 18px 50px rgb(0 0 0 / .34); font: 14px/1.35 var(--ui); scrollbar-width: none }
+.menu i { display: block; font-style: normal; font-size: 12px; opacity: .6; padding: 5px 10px 6px }
+.menu button { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 14px; align-items: baseline; width: 100%; padding: 7px 10px; border-radius: 8px }
+.menu button span { opacity: .62; font-size: 13px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.menu button b { font-weight: 500; white-space: nowrap }
+.menu.wide button { grid-template-columns: 1fr }
+.menu.wide button b { font: 700 14px/1.3 'Courier Prime', monospace; white-space: normal }
+.menu.wide button span { text-align: left }
+.menu button.on, .menu button:hover { background: var(--pop-on) }
+
+/* Kamera: Außerhalb des Rahmens wird es dunkler, Pfeile in den Ecken zeigen die Fahrt. */
+.cam { position: relative; overflow: hidden; background: #0b0b0b; --plan: 0; touch-action: pan-y }
+.cam img { position: absolute; left: 0; top: 0; max-width: none; will-change: transform; user-select: none }
+.cam-lines { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--plan); overflow: visible }
+.cam-lines path { fill: none; stroke: #fff; stroke-width: calc(1.5px / var(--z, 1)); stroke-linecap: round; filter: drop-shadow(0 0 2px rgb(0 0 0 / .7)) }
+.cam-box { position: absolute; left: 0; top: 0; opacity: var(--plan); pointer-events: none }
+.cam-box.from { box-shadow: inset 0 0 0 calc(1.5px / var(--z, 1)) #fff }
+.cam-box.to { box-shadow: inset 0 0 0 calc(2px / var(--z, 1)) var(--red) }
+.cam-box.live { box-shadow: 0 0 0 3000px rgb(0 0 0 / .42) }
+.cam-box b { position: absolute; left: calc(8px / var(--z, 1)); top: calc(7px / var(--z, 1)); font: 500 calc(12px / var(--z, 1))/1 var(--ui); color: #fff; text-shadow: 0 0 3px #000, 0 0 8px #000 }
+.cam-box.to b { left: auto; right: calc(8px / var(--z, 1)); color: #ff9a88 }
+.cam.still .to { display: none }
+.cam-box i { display: none; position: absolute; touch-action: none; right: calc(5px / var(--z, 1)); bottom: calc(5px / var(--z, 1)); width: calc(18px / var(--z, 1)); height: calc(18px / var(--z, 1)); border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .5) }
+.cam-box i::after { content: ''; position: absolute; inset: calc(-13px / var(--z, 1)) }
+.cam-box.to i { background: var(--red) }
+.cam.none { background: #1c1c1c } .cam.none > * { display: none } .cam.none::after { content: 'Noch kein Bild'; position: absolute; inset: 0; display: grid; place-items: center; color: #bdbcb8; font: 400 15px var(--ui) }
+.cam.editable[data-plan] .cam-box:not(.live) { pointer-events: auto; cursor: move; touch-action: none }
+.cam.editable[data-plan] .cam-box i { display: block; cursor: nwse-resize; pointer-events: auto }
+.cam.editable[data-plan] .cam-box.full { pointer-events: none }
+
+.set { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px }
+.seg { position: relative; display: flex; isolation: isolate }
+.seg button { position: relative; padding: 0 10px; min-height: 32px; font-size: 13px; opacity: .62; white-space: nowrap; transition: opacity .2s }
+.seg button[aria-checked=true] { opacity: 1 }
+.seg em { position: absolute; z-index: -1; left: 0; top: 0; height: 100%; border-radius: 7px; background: var(--seg) }
+.say { position: fixed; z-index: 95; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); translate: -50% 0; max-width: calc(100vw - 32px); padding: 11px 17px; border-radius: 10px; background: var(--pop); color: var(--pop-ink); font: 15px/1.35 var(--ui); box-shadow: 0 0 0 .5px rgb(255 255 255 / .18), 0 12px 36px rgb(0 0 0 / .3); pointer-events: none }
+.back2 { margin-left: 12px; min-height: 40px; font-weight: 400; opacity: .72; text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1px } .back2:hover { opacity: 1 }
+@media (max-width: 760px) { .set { flex-wrap: wrap; gap: 0 14px; padding: 5px 0 } .seg { margin-left: -10px } }
+.w { white-space: pre-wrap }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
