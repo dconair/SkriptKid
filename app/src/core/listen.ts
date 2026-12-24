@@ -1,18 +1,31 @@
 /** Mikrofonton für die Spracherkennung: auf 16 kHz bringen, an Sprechpausen teilen, als WAV verpacken. */
 export const RATE = 16000
 
-export function resample(input: Float32Array, from: number): Float32Array {
-  if (from === RATE) return input
-  const step = from / RATE
-  const out = new Float32Array(Math.floor(input.length / step))
-  for (let i = 0; i < out.length; i++) {
-    // Mittelwert über das Fenster genügt als Tiefpass für Sprache.
-    const a = Math.floor(i * step), b = Math.max(a + 1, Math.floor((i + 1) * step))
-    let sum = 0
-    for (let k = a; k < b; k++) sum += input[k]!
-    out[i] = sum / (b - a)
+/** Rechnet fortlaufend um: Reste eines Blocks gehen in den nächsten ein, sonst fehlt alle paar Millisekunden ein Stück. */
+export class Resampler {
+  private rest = new Float32Array(0)
+  /** Lage des nächsten Ausgabewerts, gemessen ab dem Anfang von `rest` */
+  private at = 0
+  constructor(private from: number) {}
+  push(input: Float32Array): Float32Array {
+    if (this.from === RATE) return input
+    const step = this.from / RATE
+    const all = new Float32Array(this.rest.length + input.length)
+    all.set(this.rest); all.set(input, this.rest.length)
+    const count = Math.max(0, Math.floor((all.length - this.at) / step))
+    const out = new Float32Array(count)
+    for (let i = 0; i < count; i++) {
+      // Mittelwert über das Fenster genügt als Tiefpass für Sprache.
+      const a = Math.floor(this.at + i * step), b = Math.max(a + 1, Math.floor(this.at + (i + 1) * step))
+      let sum = 0
+      for (let k = a; k < b; k++) sum += all[k]!
+      out[i] = sum / (b - a)
+    }
+    const next = this.at + count * step
+    this.rest = all.slice(Math.floor(next))
+    this.at = next - Math.floor(next)
+    return out
   }
-  return out
 }
 
 const FRAME = 480

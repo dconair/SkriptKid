@@ -130,7 +130,8 @@ async function listen(body: Uint8Array, type: string, person: string, env: Env):
 
 function freeError(e: unknown, path: string): string {
   const text = e instanceof Error ? e.message : String(e)
-  console.error(JSON.stringify({ message: 'workers-ai-fehler', path, error: text.slice(0, 200) }))
+  // Nur die Fehlernummer: Der Meldungstext könnte Eingaben wiederholen.
+  console.error(JSON.stringify({ message: 'workers-ai-fehler', path, code: text.match(/\b\d{4}\b/)?.[0] ?? 'unbekannt' }))
   if (/4006|daily free allocation|neurons/i.test(text)) return 'Das kostenlose Tageskontingent bei Cloudflare ist aufgebraucht. Um 1 Uhr nachts (Sommerzeit 2 Uhr) beginnt ein neues.'
   if (/3030|flagged|nsfw/i.test(text)) return 'Das Bildmodell hat diese Beschreibung abgelehnt. Formuliere sie anders.'
   return path === '/v1/image' ? 'Das Bild ließ sich gerade nicht zeichnen. Versuch es noch einmal.' : 'Die Spracherkennung antwortet gerade nicht. Versuch es noch einmal.'

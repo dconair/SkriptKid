@@ -1,4 +1,4 @@
-import { Chunker, resample, wav } from '../core/listen'
+import { Chunker, Resampler, wav } from '../core/listen'
 import type { Lang } from '../core/types'
 import type { AiProvider } from './ai'
 import { capability } from './host'
@@ -68,7 +68,8 @@ function serverDictation(hear: NonNullable<AiProvider['listen']>): Dictation {
         queue = queue.then(() => sent).then((t) => { if (t) h.text(' ' + t) }, (e: Error) => { h.error(e.message); end?.() }).finally(() => { if (!--pending) h.partial('') })
       })
       const node = new AudioWorkletNode(ctx, 'recorder')
-      node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => { if (live) chunker.push(resample(data, ctx.sampleRate)) }
+      const resampler = new Resampler(ctx.sampleRate)
+      node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => { if (live) chunker.push(resampler.push(data)) }
       ctx.createMediaStreamSource(stream).connect(node)
       const shut = close
       close = () => { chunker.flush(); shut(); if (session) session.type = 'auto' }

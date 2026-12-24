@@ -41,7 +41,7 @@ export function picturePrompt(r: PictureRequest): string {
     return `${p.name}${stage && ` (${stage})`}: ${p.look}${at < 0 ? '' : ` (the person in image ${at + 1}: keep face, hair and clothes)`}`
   })
   if (r.kind === 'figur') return `${STYLE} Character reference: one person from the knees up, facing the viewer, neutral expression, plain white background. ${people[0]}`
-  return [STYLE, FRAMING[r.size] ?? '', ANGLE[r.angle] ?? '', r.night ? 'Night, dark surroundings, strong contrast.' : 'Daylight.', r.picture, people.length ? `Characters: ${people.join('; ')}.` : 'No people.'].filter(Boolean).join(' ')
+  return [STYLE, FRAMING[r.size] ?? '', ANGLE[r.angle] ?? '', r.night ? 'Night, dark surroundings, strong contrast.' : 'Daylight.', r.picture, people.length ? `Characters: ${people.join('; ')}. ${people.length === 1 ? 'This is the only person' : `These ${people.length} are the only people`} in the whole picture; every other seat and place is empty.` : 'No people.'].filter(Boolean).join(' ')
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

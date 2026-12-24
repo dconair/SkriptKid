@@ -51,7 +51,7 @@ export class Session {
   /** Nach dem Schließen darf eine späte Antwort nichts mehr überschreiben. */
   private closed = false
   /** Eingesprochenes und der geordnete Vorschlag. Gehört zum Skript, damit ein Blick ins Storyboard nichts löscht. */
-  talk = $state<{ text: string; take: AiTake | null }>({ text: '', take: null })
+  talk = $state<{ text: string; take: AiTake | null; /** Was bei einem langen Diktat noch zu ordnen ist */ rest: string }>({ text: '', take: null, rest: '' })
   /** Beschreibung für „Erfinden“ */
   idea = $state({ text: '' })
   /** Was beim Weitersprechen in eine bestehende Szene kam; folgt dem Text beim Rückgängigmachen. */

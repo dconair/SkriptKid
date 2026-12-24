@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { AI_SCHEMAS, AI_TASKS, aiPrompt, readRequest, readResult } from '../../shared/ai'
 import { PICTURE, picturePrompt, readPicture } from '../../shared/picture'
 import { learnPeople, toTakeDraft } from '../src/core/draft'
-import { Chunker, RATE, resample, wav } from '../src/core/listen'
-import { parseTake } from '../src/core/takes'
+import { Chunker, RATE, Resampler, wav } from '../src/core/listen'
+import { firstPart, parseTake } from '../src/core/takes'
 import { textOf, type CastEntry } from '../src/core/types'
 import { castVoices, lineLang, sentences, speakable, VOICES } from '../src/core/voices'
 
@@ -33,6 +33,16 @@ describe('Einsprechen ohne Claude', () => {
     expect(t.scenes).toHaveLength(1)
     expect([t.scenes[0]!.heading.location, t.scenes[0]!.heading.time]).toEqual(['Küche', 'Nacht'])
     expect(t.scenes[0]!.lines.map((l) => [l.speaker, l.text])).toEqual([['ANNA', 'Hallo.'], ['BEN', 'Tschüss.']])
+  })
+  it('teilt lange Diktate am Satzende und lehnt zu lange Anfragen ab statt zu kürzen', () => {
+    const long = 'Das ist ein Satz. '.repeat(1000).trim()
+    const [a, b] = firstPart(long, 12000)
+    expect(a.length).toBeLessThanOrEqual(12000)
+    expect(a.endsWith('Satz.')).toBe(true)
+    expect(`${a} ${b}`).toBe(long)
+    expect(firstPart('x'.repeat(30), 10)).toEqual(['x'.repeat(10), 'x'.repeat(20)])
+    expect(readRequest({ lang: 'de', instruction: long })).toBeNull()
+    expect(readRequest({ lang: 'de', instruction: a })!.instruction).toBe(a)
   })
   it('hält Fragewörter und Adverbien nicht für Personen', () => {
     expect(talk('Tarek sagt: Wer sagt das denn? Juna sagt: Was sagt er dazu?').map((l) => [l[0], l[2]])).toEqual([['TAREK', 'Wer sagt das denn?'], ['JUNA', 'Was sagt er dazu?']])
@@ -120,8 +130,17 @@ describe('Aufnahme', () => {
     feed(tone(60, 0.2)); c.flush()
     expect(Math.max(...out)).toBeLessThanOrEqual(27.1)
   })
+  it('verliert beim Umrechnen in kleinen Blöcken nichts', () => {
+    for (const from of [48000, 44100, 96000]) {
+      const r = new Resampler(from), out: number[] = []
+      for (let i = 0; i < from * 2; i += 128) out.push(...r.push(Float32Array.from({ length: Math.min(128, from * 2 - i) }, (_, k) => Math.sin(((i + k) / from) * 2 * Math.PI * 200))))
+      expect(Math.abs(out.length - 2 * RATE)).toBeLessThanOrEqual(1)
+      const worst = Math.max(...out.map((x, i) => Math.abs(x - Math.sin((i / RATE) * 2 * Math.PI * 200))))
+      expect(worst).toBeLessThan(0.08)
+    }
+  })
   it('schreibt gültiges WAV mit 16 kHz', () => {
-    const b = wav(resample(tone(1, 0.5), 48000)), v = new DataView(b.buffer)
+    const b = wav(new Resampler(48000).push(tone(1, 0.5))), v = new DataView(b.buffer)
     expect(String.fromCharCode(...b.slice(0, 4), ...b.slice(8, 12))).toBe('RIFFWAVE')
     expect([v.getUint32(24, true), v.getUint16(34, true), v.getUint32(40, true)]).toEqual([RATE, 16, b.length - 44])
     expect(b.length).toBe(44 + Math.floor(RATE / 3) * 2)

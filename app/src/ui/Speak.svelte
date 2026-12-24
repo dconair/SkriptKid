@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import type { AiRequest, AiTake } from '../../../shared/ai'
+  import { LIMITS, type AiRequest, type AiTake } from '../../../shared/ai'
   import { learnPeople, toTakeDraft } from '../core/draft'
   import { formatHeading } from '../core/heading'
-  import { parseTake } from '../core/takes'
+  import { firstPart, parseTake } from '../core/takes'
   import type { Lang } from '../core/types'
   import type { AiProvider } from '../platform/ai'
   import { findDictation, type Dictation } from '../platform/dictation'
@@ -59,8 +59,8 @@
     ending = true
     await mic?.stop()
     ending = false
-    const text = talk.text
-    if (!text.trim()) return
+    if (!talk.text.trim()) return
+    const [text, rest] = firstPart(talk.text.trim(), LIMITS.instruction)
     error = ''; picking = ''
     if (!ai) {
       const t = parseTake(text, session.info.cast.map((c) => c.name))
@@ -69,7 +69,7 @@
     }
     const cur = session.scene
     const r = await call((s) => ai!.run('speak', { ...context(), instruction: text, before: cur ? cur.title : undefined }, s))
-    if (r) talk.take = r
+    if (r) { talk.rest = rest; talk.take = r }
   }
   function assign(scene: number, line: number, name: string) {
     const clean = name.trim().toUpperCase()
@@ -85,8 +85,9 @@
     const spoken = new Set(t.scenes.flatMap((s) => s.lines.map((l) => l.speaker)))
     learnPeople(session.cast, t.characters.filter((c) => spoken.has(c.name) || c.description))
     session.insertScenes(t.scenes.map((s) => toTakeDraft(s, t.characters, session.lang)), joins)
-    talk.take = null; talk.text = ''
-    ondone()
+    talk.take = null; talk.text = talk.rest; talk.rest = ''
+    // Bei einem langen Diktat geht es gleich mit dem Rest weiter.
+    if (!talk.text) ondone()
   }
 </script>
 
@@ -145,9 +146,10 @@
       {#if g.v.length}<section class="line"><h3>{g.t}</h3><p>{[...new Set(g.v)].join(', ')}</p></section>{/if}
     {/each}
   </div>
+  {#if talk.rest}<p>Das Diktat ist lang, das hier ist der erste Teil. Der Rest steht danach wieder im Textfeld.</p>{/if}
   <div class="row sticky">
     <button class="btn main" onclick={apply}>Ins Skript übernehmen</button>
-    <button class="btn" onclick={() => (talk.take = null)}>Zurück zum Text</button>
+    <button class="btn" onclick={() => { talk.take = null; talk.rest = '' }}>Zurück zum Text</button>
   </div>
 {/if}
 

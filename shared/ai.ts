@@ -182,6 +182,8 @@ export function readRequest(v: unknown): AiRequest | null {
   const elements = Array.isArray(v.elements)
     ? v.elements.slice(0, LIMITS.elements).filter(isObj).map((e) => ({ type: text(e.type, 20), text: text(e.text, LIMITS.text) }))
     : undefined
+  // Lieber ablehnen als still kürzen, sonst fehlt am Ende, was jemand gesprochen hat.
+  if (typeof v.instruction === 'string' && v.instruction.trim().length > LIMITS.instruction) return null
   const req: AiRequest = {
     lang: v.lang === 'en' ? 'en' : 'de',
     instruction: text(v.instruction, LIMITS.instruction),

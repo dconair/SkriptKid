@@ -16,6 +16,15 @@ const turned = new RegExp(`(?<!\\p{L})(dann|darauf|daraufhin|da|jetzt|und|then)\
 const headline = /^((?:INT\.?\s*\/\s*EXT|INT|EXT|INNEN\s*\/\s*AU(?:SS|ß)EN|INNEN|AU(?:SS|ß)EN)\.?\s*[^.!?\n]*)(?:[.!?]\s*|$)/iu
 const label = /^(\p{Lu}[\p{L}-]*(?: \p{Lu}[\p{L}-]*)?)\s*:\s*/u
 
+/** Teilt sehr lange Diktate an einem Satzende: Der Anfang wird geordnet, der Rest bleibt stehen. */
+export function firstPart(text: string, max: number): [string, string] {
+  if (text.length <= max) return [text, '']
+  const head = text.slice(0, max)
+  const cut = Math.max(...['\n', '. ', '! ', '? '].map((s) => head.lastIndexOf(s)))
+  const at = cut > max / 2 ? cut + 1 : head.lastIndexOf(' ') > 0 ? head.lastIndexOf(' ') : max
+  return [text.slice(0, at).trim(), text.slice(at).trim()]
+}
+
 /**
  * Ordnet Eingesprochenes ohne Claude: Erkennt „Juna sagt …“, „Juna: …“ und Überschriften.
  * Alles andere ist geraten und wird zur Prüfung markiert.
