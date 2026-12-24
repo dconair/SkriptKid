@@ -70,6 +70,19 @@ def fetch(name: str) -> bytes:
     return data
 
 
+def module(data: bytes) -> bytes:
+    """Gültiges WebAssembly-Modul, das nur Daten trägt. Diesen Typ liefern alle Umgebungen aus, „.bin“ nicht."""
+    def number(n: int) -> bytes:
+        out = bytearray()
+        while True:
+            n, low = n >> 7, n & 127
+            out.append(low | (128 if n else 0))
+            if not n:
+                return bytes(out)
+    section = bytes([7]) + b'weights' + data
+    return b'\0asm\1\0\0\0' + b'\0' + number(len(section)) + section
+
+
 def shrink(data: bytes) -> bytes:
     model = onnx.load_from_string(data)
     graph = model.graph
@@ -113,8 +126,8 @@ def main() -> None:
         small = shrink(fetch(f'onnx/{g}.onnx'))
         names = []
         for n, at in enumerate(range(0, len(small), PART)):
-            names.append(f'{g}.{n}.bin')
-            (OUT / names[-1]).write_bytes(small[at:at + PART])
+            names.append(f'{g}.{n}.wasm')
+            (OUT / names[-1]).write_bytes(module(small[at:at + PART]))
         manifest['parts'][g] = names
         manifest['bytes'] += len(small)
         print(g, round(len(small) / 1e6, 1), 'MB')

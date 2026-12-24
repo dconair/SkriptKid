@@ -13,7 +13,7 @@
   let { session, ai, ondone, onsettings }: { session: Session; ai: AiProvider | null | undefined; ondone: () => void; onsettings: () => void } = $props()
 
   let mode = $state<'sprechen' | 'neu' | 'stelle'>('sprechen')
-  let text = $state('')
+  const idea = $derived(session.idea)
   let wish = $state('')
   let busy = $state<AbortController | null>(null)
   let seconds = $state(0)
@@ -55,18 +55,18 @@
   }
 
   async function write() {
-    if (!ai || !text.trim()) return
+    if (!ai || !idea.text.trim()) return
     result = null
     const cur = session.scene
     const before = cur ? `${cur.title}. ${session.scenes[cur.id]?.synopsis ?? session.elements.slice(cur.from + 1, cur.to).map(textOf).join(' ').slice(0, 700)}` : undefined
-    const r = await call((s) => ai!.run('scene', { ...context(), instruction: text, before }, s))
+    const r = await call((s) => ai!.run('scene', { ...context(), instruction: idea.text, before }, s))
     if (r) result = { ai: r, draft: toSceneDraft(r, session.lang) }
   }
   function apply() {
     if (!result) return
     learnPeople(session.cast, result.ai.characters)
     session.insertScenes([result.draft])
-    result = null; text = ''
+    result = null; idea.text = ''
     ondone()
   }
 
@@ -114,14 +114,14 @@
     {#if !result}
       <label for="desc"><h2>Was passiert in der Szene?</h2></label>
       <div class="field">
-        <textarea id="desc" rows="7" bind:value={text} disabled={!!busy} placeholder="Zwei Geschwister räumen nachts die Werkstatt ihres Vaters aus. Unter einer Plane steht ein Motorrad, von dem keiner wusste."></textarea>
+        <textarea id="desc" rows="7" bind:value={idea.text} disabled={!!busy} placeholder="Zwei Geschwister räumen nachts die Werkstatt ihres Vaters aus. Unter einer Plane steht ein Motorrad, von dem keiner wusste."></textarea>
       </div>
       <div class="row">
         {#if busy}
           <button class="btn" onclick={() => busy?.abort()}><Icon name="stop" size={18} />Abbrechen</button>
           <p class="quiet" role="status">Claude schreibt, {seconds} s</p>
         {:else}
-          <button class="btn main" disabled={!text.trim() || !ai} onclick={write}>Szene schreiben</button>
+          <button class="btn main" disabled={!idea.text.trim() || !ai} onclick={write}>Szene schreiben</button>
         {/if}
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}

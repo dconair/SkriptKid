@@ -57,9 +57,11 @@
             {const look = $derived(session.look(c.name))}
             <li><div class="face">{#if session.cast[c.name]?.face}<img src={session.cast[c.name]!.face} alt="" />{:else}{@html shotSvg(portrait(c.name), { [c.name]: look })}{/if}</div>
               <b>{c.name}</b>
+              {#if !session.cast[c.name]?.face}
               <select aria-label="Haare von {c.name}" value={look.hair} onchange={(e) => set(c.name, { hair: e.currentTarget.value as Hair })}>{#each HAIR as h (h)}<option value={h}>{HAIR_LABEL[h]}</option>{/each}</select>
               <select aria-label="Kleidung von {c.name}" value={String(look.tone)} onchange={(e) => set(c.name, { tone: Number(e.currentTarget.value) as Look['tone'] })}>{#each TONE as t, i (t)}<option value={String(i)}>{t}</option>{/each}</select>
-              <textarea rows="2" aria-label="Aussehen von {c.name}" placeholder="Alter, Haare, Kleidung" value={session.cast[c.name]?.about ?? ''} onchange={(e) => about(c.name, e.currentTarget.value)}></textarea>
+              {/if}
+              <textarea rows="3" aria-label="Aussehen von {c.name}" placeholder="Alter, Haare, Kleidung" value={session.cast[c.name]?.about ?? ''} onchange={(e) => about(c.name, e.currentTarget.value)}></textarea>
               {#if speech}<select aria-label="Stimme von {c.name}" value={session.cast[c.name]?.voice ?? ''} onchange={(e) => voice(c.name, e.currentTarget.value)}><option value="">Stimme automatisch</option>{#each VOICES as v (v.id)}<option value={v.id}>{v.label}</option>{/each}</select>{/if}</li>
           {/each}
         </ul>
@@ -115,6 +117,7 @@
   .people li { display: grid; gap: 6px; }
   .face { background: #fff; aspect-ratio: 16 / 10; overflow: hidden; }
   .face :global(svg) { width: 100%; height: 100%; }
+  .people textarea { field-sizing: content; min-height: 5.2em; resize: none; }
   .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 48px; max-width: 1000px; }
   @media (max-width: 760px) { .wrap { padding: 18px 14px 80px; } h1 { font-size: 28px; } }

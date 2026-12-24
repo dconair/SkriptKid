@@ -8,7 +8,8 @@ export interface PictureRequest {
   angle: string
   /** Was zu sehen ist; am besten auf Englisch, siehe Aufgabe „pictures“ */
   picture: string
-  people: { name: string; look: string }[]
+  /** `pose`, `x` (0 = links, 1 = rechts) und `facing` kommen aus der Skizze und bestimmen den Bildaufbau. */
+  people: { name: string; look: string; pose: string; facing: string; x: number }[]
   night: boolean
   /** Figurenbilder als JPEG-Data-URL, damit eine Person in jedem Bild gleich aussieht */
   refs: { name: string; image: string }[]
@@ -30,11 +31,14 @@ const ANGLE: Record<string, string> = {
   normal: 'Camera at eye level.', untersicht: 'Low camera looking up.', aufsicht: 'High camera looking down.',
   vogel: "Bird's-eye view from directly above.", schraeg: 'Tilted camera, slanted horizon.',
 }
+const POSE: Record<string, string> = { steht: 'standing', sitzt: 'sitting', geht: 'walking', liegt: 'lying down' }
+const FACING: Record<string, string> = { links: 'facing left', rechts: 'facing right', kamera: 'facing the camera', weg: 'seen from behind' }
 
 export function picturePrompt(r: PictureRequest): string {
   const people = r.people.map((p) => {
     const at = r.refs.findIndex((x) => x.name === p.name)
-    return `${p.name}: ${p.look}${at < 0 ? '' : ` (the person in image ${at + 1}: keep face, hair and clothes)`}`
+    const stage = r.kind === 'figur' ? '' : [POSE[p.pose], p.x < 0.4 ? 'on the left' : p.x > 0.6 ? 'on the right' : 'in the center', FACING[p.facing]].filter(Boolean).join(', ')
+    return `${p.name}${stage && ` (${stage})`}: ${p.look}${at < 0 ? '' : ` (the person in image ${at + 1}: keep face, hair and clothes)`}`
   })
   if (r.kind === 'figur') return `${STYLE} Character reference: one person from the knees up, facing the viewer, neutral expression, plain white background. ${people[0]}`
   return [STYLE, FRAMING[r.size] ?? '', ANGLE[r.angle] ?? '', r.night ? 'Night, dark surroundings, strong contrast.' : 'Daylight.', r.picture, people.length ? `Characters: ${people.join('; ')}.` : 'No people.'].filter(Boolean).join(' ')
@@ -48,7 +52,7 @@ export function readPicture(v: unknown): PictureRequest | null {
   const rows = (x: unknown, n: number) => (Array.isArray(x) ? x.filter(isObj).slice(0, n) : [])
   const r: PictureRequest = {
     kind: v.kind === 'figur' ? 'figur' : 'bild', size: text(v.size, 20), angle: text(v.angle, 20), picture: text(v.picture, 900), night: v.night === true,
-    people: rows(v.people, 5).map((p) => ({ name: text(p.name, 60), look: text(p.look, 300) })).filter((p) => p.name),
+    people: rows(v.people, 5).map((p) => ({ name: text(p.name, 60), look: text(p.look, 300), pose: text(p.pose, 10), facing: text(p.facing, 10), x: typeof p.x === 'number' && p.x >= 0 && p.x <= 1 ? p.x : 0.5 })).filter((p) => p.name),
     refs: rows(v.refs, PICTURE.refs).map((x) => ({ name: text(x.name, 60), image: typeof x.image === 'string' ? x.image : '' })),
     seed: typeof v.seed === 'number' && Number.isFinite(v.seed) ? Math.abs(Math.trunc(v.seed)) % 2147483647 : 1,
   }

@@ -28,14 +28,29 @@ describe('Einsprechen ohne Claude', () => {
     expect(parseTake('Anna sagt hallo', []).scenes[0]!.heading.location).toBe('')
     expect(parseTake('  \n ', []).scenes).toEqual([])
   })
+  it('nimmt bei einem Diktat in einer Zeile nur den Anfang als Überschrift', () => {
+    const t = parseTake('Innen. Küche, Nacht. Anna sagt hallo. Ben sagt tschüss.', [])
+    expect(t.scenes).toHaveLength(1)
+    expect([t.scenes[0]!.heading.location, t.scenes[0]!.heading.time]).toEqual(['Küche', 'Nacht'])
+    expect(t.scenes[0]!.lines.map((l) => [l.speaker, l.text])).toEqual([['ANNA', 'Hallo.'], ['BEN', 'Tschüss.']])
+  })
+  it('hält Fragewörter und Adverbien nicht für Personen', () => {
+    expect(talk('Tarek sagt: Wer sagt das denn? Juna sagt: Was sagt er dazu?').map((l) => [l[0], l[2]])).toEqual([['TAREK', 'Wer sagt das denn?'], ['JUNA', 'Was sagt er dazu?']])
+    expect(talk('Juna schweigt. Jetzt sagt sie nichts mehr. Nobody says that.').every((l) => l[0] === '')).toBe(true)
+    expect(talk('Dann sagt Juna leise: Wo warst du?')).toEqual([['JUNA', true, 'Wo warst du?']])
+  })
+  it('schneidet vor einer Ansage nichts vom Gesagten ab', () => {
+    expect(talk('Juna sagt das war nicht ich Tarek sagt doch.', ['JUNA', 'TAREK'])).toEqual([['JUNA', true, 'Das war nicht ich.'], ['TAREK', true, 'Doch.']])
+    expect(talk('Juna sagt ich rufe Peter sagt der Arzt')[1]).toEqual(['PETER', false, 'Der Arzt.'])
+  })
 })
 
 describe('Antworten zu Diktat und Bildern', () => {
-  const req = readRequest({ lang: 'de', instruction: 'x', shots: [{ framing: 'Nah', names: ['A'], caption: 'c' }] })!
+  const req = readRequest({ lang: 'de', instruction: 'x', shots: [{ framing: 'Nah', names: ['A'], stage: 'A (sitzt)', caption: 'c', covers: [2, -1, 'x'] }] })!
   const line = (o: object) => ({ type: 'dialogue', speaker: 'mira', sure: true, note: '', text: 'Hallo.', ...o })
   it('hält jede Aufgabe vollständig bereit', () => {
     for (const t of AI_TASKS) { expect(AI_SCHEMAS[t]).toBeTruthy(); expect(aiPrompt(t, req).length).toBeGreaterThan(40) }
-    expect(aiPrompt('pictures', req)).toContain('<bilder>\n[0] Nah; im Bild: A; c')
+    expect(aiPrompt('pictures', req)).toContain('<bilder>\n[0] Nah; im Bild: A (sitzt); zeigt Element 2 der Szene; c')
   })
   it('verliert keine Replik ohne Person und markiert sie', () => {
     const r = readResult('speak', { characters: [], scenes: [{ heading: { place: 'INT', location: 'Bar', sub: '', time: 'NACHT' }, lines: [line({}), line({ speaker: '', sure: true, note: '(leise)' }), { type: 'action', speaker: 'X', sure: false, text: 'Stille.' }], shots: [] }, { lines: [] }] }, req)

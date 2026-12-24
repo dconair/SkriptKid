@@ -127,12 +127,18 @@ const SHOTS: Record<number, S[]> = {
   ],
 }
 
+export const SAMPLE_ID = 'beispiel-linie-9'
+
 export function sampleProject(): Project {
   const parsed = parseFountain(TEXT)
   const project: Project = {
-    id: 'beispiel-linie-9', title: parsed.title, author: parsed.author, contact: '', draft: parsed.draft,
+    id: SAMPLE_ID, title: parsed.title, author: parsed.author, contact: '', draft: parsed.draft,
     lang: 'de', format: 'a4', sceneNumbers: true, elements: parsed.elements, shots: {}, scenes: {},
-    cast: { OSKAR: { hair: 'kranz', tone: 2 }, JUNA: { hair: 'dutt', tone: 1 }, TAREK: { hair: 'bart', tone: 3 } },
+    cast: {
+      OSKAR: { hair: 'kranz', tone: 2, voice: 'M2', about: '74, schmal, kurze weiße Haare, langer dunkler Mantel über gestreiftem Schlafanzug' },
+      JUNA: { hair: 'dutt', tone: 1, voice: 'F4', about: '28, schlank, dunkle Haare zum Dutt, Headset um den Hals, helle Kapuzenjacke' },
+      TAREK: { hair: 'bart', tone: 3, voice: 'M1', about: '45, breite Schultern, kurzer schwarzer Vollbart, müde Augen, dunkle Busfahrerjacke' },
+    },
     sample: true, updatedAt: Date.now(),
   }
   const ranges = sceneRanges(project.elements)

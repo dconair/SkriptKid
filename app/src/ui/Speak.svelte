@@ -16,13 +16,15 @@
     call: <T>(fn: (signal: AbortSignal) => Promise<T>) => Promise<T | null>; busy: AbortController | null; seconds: number; ondone: () => void
   } = $props()
 
-  let text = $state('')
   let guess = $state('')
   let lang = $state<Lang>('de')
   let mic = $state.raw<Dictation | null>(null)
   let listening = $state(false)
   let error = $state('')
-  let take = $state<AiTake | null>(null)
+  /** Text und Vorschlag liegen beim Skript und überleben jeden Wechsel der Ansicht. */
+  const talk = $derived(session.talk)
+  const take = $derived(talk.take)
+  let ending = $state(false)
   /** Zeile, deren Person gerade gewählt wird, als „Szene:Zeile“ */
   let picking = $state('')
   let fresh = $state('')
@@ -30,33 +32,44 @@
   const names = $derived([...new Set([...(take?.characters.map((c) => c.name) ?? []), ...session.info.cast.map((c) => c.name)])])
   const unsure = $derived(take ? take.scenes.reduce((n, s) => n + s.lines.filter((l) => l.type === 'dialogue' && !l.sure).length, 0) : 0)
   /** Ohne genannten Ort geht die aktuelle Szene weiter. */
-  const joins = $derived(!!take && !take.scenes[0]?.heading.location && !!session.scene)
+  const joins = $derived.by(() => { void session.info; return !!take && !take.scenes[0]?.heading.location && !!session.joinable })
 
   $effect(() => {
     let off = () => {}
     let gone = false
     let own: Dictation | null = null
+    const book = session.talk
     void findDictation(ai ?? null).then((d) => {
       if (gone) return
       mic = own = d
-      off = d?.listen({ text: (t) => { text = text ? text + t : t.trimStart() }, partial: (t) => { guess = t }, active: (on) => { listening = on; if (on) error = '' }, error: (m) => { error = m } }) ?? off
+      off = d?.listen({ text: (t) => { book.text = book.text ? book.text + t : t.trimStart() }, partial: (t) => { guess = t }, active: (on) => { listening = on; if (on) error = '' }, error: (m) => { error = m } }) ?? off
     })
-    return () => { gone = true; off(); own?.stop() }
+    // Erst das letzte Tonstück abwarten, dann abmelden: Auch wer mittendrin die Ansicht wechselt, verliert nichts.
+    return () => { gone = true; void Promise.resolve(own?.stop()).then(() => off()) }
   })
   onMount(() => { lang = session.lang })
+  // Auch ein Neustart der App soll Eingesprochenes nicht kosten.
+  const key = $derived(`skriptkid-talk-${session.id}`)
+  onMount(() => { try { talk.text ||= localStorage.getItem(key) ?? '' } catch { /* ohne Speicher geht es auch */ } })
+  $effect(() => { const t = talk.text; try { if (t) localStorage.setItem(key, t); else localStorage.removeItem(key) } catch { /* siehe oben */ } })
 
   async function sort() {
+    if (ending) return
+    // Das letzte Stück ist oft noch unterwegs, es gehört dazu.
+    ending = true
+    await mic?.stop()
+    ending = false
+    const text = talk.text
     if (!text.trim()) return
-    mic?.stop()
     error = ''; picking = ''
     if (!ai) {
       const t = parseTake(text, session.info.cast.map((c) => c.name))
-      if (t.scenes.length) take = t; else error = 'Hier steht noch nichts, was sich ordnen lässt.'
+      if (t.scenes.length) talk.take = t; else error = 'Hier steht noch nichts, was sich ordnen lässt.'
       return
     }
     const cur = session.scene
     const r = await call((s) => ai!.run('speak', { ...context(), instruction: text, before: cur ? cur.title : undefined }, s))
-    if (r) take = r
+    if (r) talk.take = r
   }
   function assign(scene: number, line: number, name: string) {
     const clean = name.trim().toUpperCase()
@@ -72,7 +85,7 @@
     const spoken = new Set(t.scenes.flatMap((s) => s.lines.map((l) => l.speaker)))
     learnPeople(session.cast, t.characters.filter((c) => spoken.has(c.name) || c.description))
     session.insertScenes(t.scenes.map((s) => toTakeDraft(s, t.characters, session.lang)), joins)
-    take = null; text = ''
+    talk.take = null; talk.text = ''
     ondone()
   }
 </script>
@@ -80,7 +93,7 @@
 {#if !take}
   <label for="talk"><h2>Sprich deine Idee ein</h2></label>
   <div class="field">
-    <textarea id="talk" rows="9" bind:value={text} disabled={!!busy} placeholder="Nachts in der Leitstelle. Juna, 28, sieht auf dem Monitor Oskar an der alten Haltestelle. Sie funkt Tarek an. Juna sagt: Bist du noch auf der Straße? Ich hab seit elf Minuten Feierabend. Wie weit ist es von dir bis zum Deich?"></textarea>
+    <textarea id="talk" rows="9" bind:value={talk.text} disabled={!!busy} placeholder="Nachts in der Leitstelle. Juna, 28, sieht auf dem Monitor Oskar an der alten Haltestelle. Sie funkt Tarek an. Juna sagt: Bist du noch auf der Straße? Ich hab seit elf Minuten Feierabend. Wie weit ist es von dir bis zum Deich?"></textarea>
     {#if guess}<p class="quiet" aria-live="polite">{guess}</p>{/if}
   </div>
   <div class="row">
@@ -89,10 +102,10 @@
       <p class="quiet" role="status">Claude ordnet, {seconds} s</p>
     {:else}
       {#if mic}
-        <button class={['btn', { main: !text.trim() || listening }]} aria-pressed={listening} onclick={() => (listening ? mic!.stop() : mic!.start(lang, session.info.cast.map((c) => c.name)))}><Icon name={listening ? 'stop' : 'mic'} size={18} />{listening ? 'Fertig' : 'Einsprechen'}</button>
+        <button class={['btn', { main: !talk.text.trim() || listening }]} aria-pressed={listening} onclick={() => (listening ? mic!.stop() : mic!.start(lang, session.info.cast.map((c) => c.name)))}><Icon name={listening ? 'stop' : 'mic'} size={18} />{listening ? 'Fertig' : 'Einsprechen'}</button>
         <select aria-label="Sprache, in der du sprichst" bind:value={lang} disabled={listening}><option value="de">Deutsch</option><option value="en">Englisch</option></select>
       {/if}
-      {#if !mic || text.trim()}<button class={['btn', { main: !listening }]} disabled={!text.trim()} onclick={sort}>Als Skript ordnen</button>{/if}
+      {#if !mic || talk.text.trim() || listening}<button class={['btn', { main: !listening }]} disabled={(!talk.text.trim() && !listening) || ending} onclick={sort}>{ending ? 'Einen Moment …' : 'Als Skript ordnen'}</button>{/if}
     {/if}
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -107,7 +120,7 @@
     <p class={['line', 'check', { open: unsure }]} role="status">{unsure ? `${unsure} ${unsure === 1 ? 'Replik ist' : 'Repliken sind'} geraten. Tippe auf den Namen, um sie zuzuordnen.` : 'Alle Repliken sind zugeordnet. Tippe auf einen Namen, um ihn zu ändern.'}</p>
     {#each take.scenes as s, si (si)}
       <section class="paper line">
-        <h3>{si === 0 && joins ? `Weiter in Szene ${session.scene!.number}` : formatHeading(s.heading, session.lang)}</h3>
+        <h3>{si === 0 && joins ? `Weiter in Szene ${session.joinable?.number ?? ''}` : formatHeading(s.heading, session.lang)}</h3>
         {#each s.lines as l, li (li)}
           {#if l.type === 'dialogue'}
             <div class="cue">
@@ -134,7 +147,7 @@
   </div>
   <div class="row sticky">
     <button class="btn main" onclick={apply}>Ins Skript übernehmen</button>
-    <button class="btn" onclick={() => (take = null)}>Zurück zum Text</button>
+    <button class="btn" onclick={() => (talk.take = null)}>Zurück zum Text</button>
   </div>
 {/if}
 

@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { newProject, toProjectFile } from '../core/project'
-  import { sampleProject } from '../core/sample'
   import { el, type Project } from '../core/types'
   import { findAi, type AiProvider } from '../platform/ai'
   import { speech } from '../platform/speech'
   import { safeName, saveFile } from '../platform/files'
   import { isPreview } from '../platform/host'
+  import { loadSample, refreshSample } from '../platform/sample'
   import { getSetting, listProjects, saveProject, setSetting } from '../state/db'
   import { Session } from '../state/session.svelte'
   import { insertElements } from '../editor/commands'
@@ -63,8 +63,8 @@
       try {
         const [list, last] = [await listProjects(), await getSetting<string>('last')]
         const p = list.find((x) => x.id === last)
-        if (p) { try { open(p) } catch { session = null; void setSetting('last', '') } }
-        else if (!list.length && last === undefined) { const s = sampleProject(); await saveProject(s); open(s) }
+        if (p) { try { open(await refreshSample(p)) } catch { session = null; void setSetting('last', '') } }
+        else if (!list.length && last === undefined) { const s = await loadSample(); await saveProject(s); open(s) }
       } catch { open(newProject()) }
       ready = true
     })()

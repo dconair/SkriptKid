@@ -38,6 +38,14 @@ function level(a: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> {
   return a
 }
 
+/** Die Gewichte stecken als Datenabschnitt in WebAssembly-Modulen, siehe scripts/voices.py. */
+function weights(file: Uint8Array): Uint8Array {
+  if (file[0] !== 0 || file[1] !== 0x61 || file[8] !== 0) throw new Error('Stimmdatei beschädigt')
+  let at = 9
+  while (file[at++]! & 128);
+  return file.subarray(at + 1 + file[at]!)
+}
+
 export class Engine {
   private styles = new Map<string, Promise<Style>>()
   private constructor(private base: string, private nets: Record<Graph, ort.InferenceSession>, private indexer: number[], private m: Manifest) {}
@@ -52,7 +60,7 @@ export class Engine {
     const nets = {} as Record<Graph, ort.InferenceSession>
     for (const g of GRAPHS) {
       const parts: Uint8Array[] = []
-      for (const p of m.parts[g]) { const b = new Uint8Array(await (await get(p)).arrayBuffer()); parts.push(b); got += b.length; onProgress(got / m.bytes) }
+      for (const p of m.parts[g]) { const b = weights(new Uint8Array(await (await get(p)).arrayBuffer())); parts.push(b); got += b.length; onProgress(got / m.bytes) }
       const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
       let at = 0
       for (const p of parts) { all.set(p, at); at += p.length }
@@ -64,11 +72,13 @@ export class Engine {
   private style(id: string): Promise<Style> {
     let s = this.styles.get(id)
     if (!s) {
-      s = fetch(`${this.base}${id}.json`).then((r) => r.json()).then((j: Record<'style_ttl' | 'style_dp', { dims: number[]; data: unknown[] }>) => {
+      s = fetch(`${this.base}${id}.json`).then((r) => { if (!r.ok) throw new Error(`${id}: ${r.status}`); return r.json() }).then((j: Record<'style_ttl' | 'style_dp', { dims: number[]; data: unknown[] }>) => {
         const t = (k: 'style_ttl' | 'style_dp') => new ort.Tensor('float32', Float32Array.from(j[k].data.flat(Infinity) as number[]), j[k].dims)
         return { ttl: t('style_ttl'), dp: t('style_dp') }
       })
       this.styles.set(id, s)
+      // Nach einem Aussetzer beim nächsten Mal neu holen
+      s.catch(() => this.styles.delete(id))
     }
     return s
   }

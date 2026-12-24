@@ -16,7 +16,8 @@ export function resample(input: Float32Array, from: number): Float32Array {
 }
 
 const FRAME = 480
-const QUIET = 0.65 * RATE
+/** Je länger das Stück, desto kürzer darf die Pause sein: So erscheint der Text auch bei schnellem Reden zügig. */
+const pauseFor = (size: number) => (size > 12 * RATE ? 0.3 : size > 6 * RATE ? 0.45 : 0.65) * RATE
 const MIN = 3 * RATE
 const MAX = 27 * RATE
 
@@ -48,7 +49,7 @@ export class Chunker {
     // Stille vor dem ersten Wort nicht mitschicken, nur einen kurzen Vorlauf behalten.
     if (!this.voiced && this.size > 0.3 * RATE) { this.size -= this.buf.shift()!.length }
     this.buf.push(f); this.size += FRAME
-    if (this.voiced && ((this.quiet >= QUIET && this.size >= MIN) || this.size >= MAX)) this.flush()
+    if (this.voiced && ((this.size >= MIN && this.quiet >= pauseFor(this.size)) || this.size >= MAX)) this.flush()
   }
   /** Gibt den Rest heraus, wenn jemand darin gesprochen hat. */
   flush() {

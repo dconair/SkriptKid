@@ -106,14 +106,14 @@ test('übersetzt Fehlschläge in verständliche Hinweise', async () => {
   assert.match(await run((r) => r.writeHead(401, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"authentication_error","message":"x"}}')), /API-Schlüssel/)
 })
 
-const picture = { kind: 'bild', size: 'gross', angle: 'normal', picture: 'Oskar pours tea.', people: [{ name: 'OSKAR', look: '74, Mantel' }], night: true, refs: [{ name: 'OSKAR', image: 'data:image/jpeg;base64,/9j/4AAQ' }], seed: 7 }
+const picture = { kind: 'bild', size: 'gross', angle: 'normal', picture: 'Oskar pours tea.', people: [{ name: 'OSKAR', look: '74, Mantel', pose: 'sitzt', facing: 'rechts', x: 0.2 }], night: true, refs: [{ name: 'OSKAR', image: 'data:image/jpeg;base64,/9j/4AAQ' }], seed: 7 }
 test('zeichnet ein Bild mit festem Stil und Figurenvorlage', async () => {
   const out = await (await post('/v1/image', picture)).json()
   assert.equal(out.ok, true, out.error)
   const seen = JSON.parse(atob(out.data.split(',')[1]))
   assert.match(out.data, /^data:image\/jpeg;base64,/)
   assert.equal(seen.model, '@cf/black-forest-labs/flux-2-klein-4b')
-  assert.match(seen.prompt, /^Hand-drawn film storyboard panel.*Tight close-up.*Oskar pours tea\..*OSKAR: 74, Mantel \(the person in image 1/)
+  assert.match(seen.prompt, /^Hand-drawn film storyboard panel.*Tight close-up.*Oskar pours tea\..*OSKAR \(sitting, on the left, facing right\): 74, Mantel \(the person in image 1/)
   assert.deepEqual([seen.width, seen.height, seen.seed, seen.image], ['1024', '576', '7', 6])
 })
 test('lehnt fremde Bilder und leere Angaben ab', async () => {

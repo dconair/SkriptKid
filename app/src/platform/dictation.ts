@@ -14,7 +14,8 @@ interface Listener { text(final: string): void; partial(guess: string): void; ac
 export interface Dictation {
   /** `names` hilft der Erkennung bei Eigennamen. */
   start(lang: Lang, names: string[]): void
-  stop(): void
+  /** Erfüllt sich, wenn auch das letzte Tonstück geschrieben ist. */
+  stop(): Promise<void>
   listen(h: Listener): () => void
 }
 
@@ -27,7 +28,7 @@ function previewDictation(d: ClaudeDictation): Dictation {
         else if (e?.code !== 'dismissed' && e?.code !== 'stopped') fail('Das Diktat ist gerade nicht verfügbar.')
       })
     },
-    stop: () => { d.stop().catch(() => {}) },
+    stop: () => d.stop().catch(() => {}),
     listen(h) {
       fail = h.error
       const offs = [d.onFinal((e) => h.text(e.text)), d.onPartial((e) => h.partial(e.text)), d.onState((e) => h.active(e.state === 'listening' || e.state === 'starting'))]
@@ -40,6 +41,7 @@ function previewDictation(d: ClaudeDictation): Dictation {
 function serverDictation(hear: NonNullable<AiProvider['listen']>): Dictation {
   let h: Listener = { text() {}, partial() {}, active() {}, error() {} }
   let end: (() => void) | null = null
+  let queue: Promise<unknown> = Promise.resolve()
   let pending = 0
   const start = async (lang: Lang, names: string[]) => {
     end?.()
@@ -55,11 +57,12 @@ function serverDictation(hear: NonNullable<AiProvider['listen']>): Dictation {
       close = () => { stream.getTracks().forEach((t) => t.stop()); void ctx.close() }
       if (!live) { close(); return }
       await ctx.audioWorklet.addModule(new URL('recorder.js', document.baseURI).href)
-      let queue: Promise<unknown> = Promise.resolve()
       const chunker = new Chunker((c) => {
         pending++
         h.partial('…')
-        const sent = hear(wav(c), lang, names)
+        const sound = wav(c)
+        // Ein kurzer Aussetzer im Netz soll keinen Satz kosten.
+        const sent = hear(sound, lang, names).catch(() => new Promise<string>((ok) => setTimeout(ok, 1200)).then(() => hear(sound, lang, names)))
         sent.catch(() => {})
         // Antworten in Sprechreihenfolge einsetzen, auch wenn eine spätere schneller ist
         queue = queue.then(() => sent).then((t) => { if (t) h.text(' ' + t) }, (e: Error) => { h.error(e.message); end?.() }).finally(() => { if (!--pending) h.partial('') })
@@ -75,7 +78,7 @@ function serverDictation(hear: NonNullable<AiProvider['listen']>): Dictation {
       end?.()
     }
   }
-  return { start: (lang, names) => void start(lang, names), stop: () => end?.(), listen(x) { h = x; return () => { h = { text() {}, partial() {}, active() {}, error() {} } } } }
+  return { start: (lang, names) => void start(lang, names), stop: async () => { end?.(); await queue }, listen(x) { h = x; return () => { h = { text() {}, partial() {}, active() {}, error() {} } } } }
 }
 
 /** Ohne Server bleibt die Mikrofontaste der Tastatur, sie schreibt in dasselbe Feld. */

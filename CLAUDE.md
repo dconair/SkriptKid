@@ -9,4 +9,8 @@
 - KI-Aufgaben nur über `shared/ai.ts` erweitern: Schema, Prompt und `readResult` gehören zusammen. Antworten sind Vorschläge und werden erst nach Bestätigung eingesetzt.
 - Farbe trägt Bedeutung: vier Streifenfarben (innen/außen, Tag/Nacht) und Rot für die aktive Stelle. Sonst neutralgrau.
 - Bewegung nur über `ui/motion.ts` (maskiertes Aufdecken von links), immer mit `prefers-reduced-motion`.
+- Skriptsprachen sind Deutsch und Englisch, auch gemischt. Stimmen, Diktat und KI-Aufgaben müssen beides können.
+- Stimmen rechnet `platform/voice` auf dem Gerät. Die Modelldateien erzeugt `app/scripts/voices.py`, sie liegen nicht im Repo.
+- Gezeichnete Bilder nur über `shared/picture.ts`: Stil und Bildaufbau legt der Server fest. Bilder ohne `drawn` gehören der Person und werden nie überschrieben.
+- GitHub baut bei jedem Push (`.github/workflows/app.yml`). `src-tauri/gen` entsteht dort neu, Anpassungen gehören in `scripts/android.mjs`, `Info.plist` oder `Info.ios.plist`.
 - Kein Schlüssel im Repo oder in der App. `worker/.dev.vars` ist ignoriert.

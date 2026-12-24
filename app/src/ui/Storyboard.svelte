@@ -7,7 +7,8 @@
   import { clock, timeline } from '../core/timing'
   import { textOf, uid, type Shot } from '../core/types'
   import { AiError, type AiProvider } from '../platform/ai'
-  import { drawShots } from '../state/draw'
+  import { isPreview } from '../platform/host'
+  import { drawShots } from '../state/draw.svelte'
   import type { Session } from '../state/session.svelte'
   import Icon from './Icon.svelte'
   import { reveal } from './motion'
@@ -59,7 +60,11 @@
   const plain = (list: Shot[]) => list.filter((x) => !x.image)
   /** Zeichnet alle Bilder ohne Zeichnung; sind schon alle da, entstehen die gezeichneten neu. */
   async function draw(s: SceneInfo, ids?: string[]) {
-    if (!ai?.draw) { onsettings(); return }
+    if (!ai?.draw) {
+      if (isPreview) error = { scene: s.id, text: 'Zeichnen geht in der fertigen App, sobald euer Server läuft. Wie es aussieht, zeigt das Beispielskript „Linie 9“.' }
+      else onsettings()
+      return
+    }
     const shots = session.shots[s.id] ?? []
     const open = plain(shots)
     const ctl = new AbortController()

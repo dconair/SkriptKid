@@ -4,6 +4,7 @@ import type { EditorView } from 'prosemirror-view'
 import { breakdown, emptyMeta, type Breakdown, type SceneInfo } from '../core/breakdown'
 import type { SceneDraft } from '../core/draft'
 import type { Layout } from '../core/layout'
+import type { AiTake } from '../../../shared/ai'
 import { lookOf, type Look } from '../core/sketch'
 import { textOf, type CastEntry, type ElementType, type FormatId, type Lang, type Project, type SceneMeta, type ScriptElement, type Shot } from '../core/types'
 import { current, insertElements, moveScene, replaceRange, setType } from '../editor/commands'
@@ -49,6 +50,12 @@ export class Session {
   private saveTimer = 0
   /** Nach dem Schließen darf eine späte Antwort nichts mehr überschreiben. */
   private closed = false
+  /** Eingesprochenes und der geordnete Vorschlag. Gehört zum Skript, damit ein Blick ins Storyboard nichts löscht. */
+  talk = $state<{ text: string; take: AiTake | null }>({ text: '', take: null })
+  /** Beschreibung für „Erfinden“ */
+  idea = $state({ text: '' })
+  /** Was beim Weitersprechen in eine bestehende Szene kam; folgt dem Text beim Rückgängigmachen. */
+  private joined: { scene: string; elements: string[]; shots: Shot[]; needs: Pick<SceneMeta, 'props' | 'extras' | 'silent'>; live: boolean }[] = []
   private changes = 0
   private written = 0
 
@@ -75,7 +82,7 @@ export class Session {
   dispatch = (tr: Transaction) => {
     this.editor = this.editor.apply(tr)
     this.view?.updateState(this.editor)
-    if (tr.docChanged) { this.read(); this.touch() }
+    if (tr.docChanged) { this.read(); this.followJoined(); this.touch() }
     else if (tr.getMeta(pageKey)) this.layout = pageKey.getState(this.editor)!.layout
     const cur = current(this.editor)
     if (cur) { this.type = cur.type; this.elementIndex = cur.index }
@@ -153,20 +160,46 @@ export class Session {
     this.refresh()
   }
 
+  /** Szene, in der es ohne neue Überschrift weitergehen kann */
+  get joinable(): SceneInfo | undefined {
+    const s = this.scene
+    return s && textOf(this.elements[s.from]!).trim() ? s : undefined
+  }
+
+  private followJoined() {
+    if (!this.joined.length) return
+    const here = new Set(this.elements.map((e) => e.id))
+    for (const j of this.joined) {
+      const live = j.elements.some((id) => here.has(id))
+      if (live === j.live) continue
+      j.live = live
+      const own = new Set(j.shots.map((s) => s.id))
+      const list = this.shots[j.scene] ?? []
+      const meta = this.meta(j.scene)
+      if (live) this.shots[j.scene] = [...list, ...j.shots]
+      else { j.shots = $state.snapshot(list.filter((s) => own.has(s.id))) as Shot[]; this.shots[j.scene] = list.filter((s) => !own.has(s.id)) }
+      for (const k of ['props', 'extras', 'silent'] as const) meta[k] = live ? [...new Set([...meta[k], ...j.needs[k]])] : meta[k].filter((x) => !j.needs[k].includes(x))
+    }
+  }
+
   /**
    * Fertige Szenen hinter der aktuellen einsetzen, in einem Schritt rücknehmbar.
    * Ohne genannten Ort (`join`) geht die erste in der aktuellen Szene weiter.
    */
   insertScenes(drafts: SceneDraft[], join = false) {
     this.info = breakdown(this.project(), this.layout)
-    const cur = this.scene
-    const at = cur ? cur.to : this.elements.length
-    const elements = drafts.flatMap((d, i) => (i === 0 && join && cur ? d.elements.slice(1) : d.elements))
+    const at = this.scene ? this.scene.to : this.elements.length
+    const cur = join ? this.joinable : undefined
+    const elements = drafts.flatMap((d, i) => (i === 0 && cur ? d.elements.slice(1) : d.elements))
     drafts.forEach((d, i) => {
-      const id = i === 0 && join && cur ? cur.id : d.elements[0]!.id
-      const old = this.scenes[id]
-      const merge = (a: string[] = [], b: string[]) => [...a, ...b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))]
-      this.scenes[id] = old ? { ...old, props: merge(old.props, d.meta.props), extras: merge(old.extras, d.meta.extras), silent: merge(old.silent, d.meta.silent) } : d.meta
+      const id = i === 0 && cur ? cur.id : d.elements[0]!.id
+      if (i === 0 && cur) {
+        const old = this.meta(id)
+        const gain = (a: string[], b: string[]) => b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))
+        const needs = { props: gain(old.props, d.meta.props), extras: gain(old.extras, d.meta.extras), silent: gain(old.silent, d.meta.silent) }
+        this.scenes[id] = { ...old, props: [...old.props, ...needs.props], extras: [...old.extras, ...needs.extras], silent: [...old.silent, ...needs.silent] }
+        this.joined.push({ scene: id, elements: d.elements.slice(1).map((e) => e.id), shots: d.shots, needs, live: true })
+      } else this.scenes[id] = d.meta
       if (d.shots.length) this.shots[id] = [...(this.shots[id] ?? []), ...d.shots]
     })
     if (!elements.length) return

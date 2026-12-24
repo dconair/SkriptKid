@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FORMATS } from '../core/format'
   import { importFile, newProject } from '../core/project'
-  import { sampleProject } from '../core/sample'
+  import { loadSample } from '../platform/sample'
   import type { FormatId, Lang, Project } from '../core/types'
   import { onDestroy } from 'svelte'
   import { deleteProject, listProjects, saveProject } from '../state/db'
@@ -46,7 +46,7 @@
   const visible = $derived(list?.filter((p) => !removed.includes(p)) ?? [])
   function remove(p: Project) { removed = [...removed, p]; setTimeout(() => undoButton?.focus()) }
   async function purge() { const gone = removed; removed = []; list = list?.filter((p) => !gone.includes(p)) ?? null; for (const p of gone) await deleteProject(p.id) }
-  async function sample() { const p = sampleProject(); await saveProject(p); onopen(p) }
+  async function sample() { const p = await loadSample(); await saveProject(p); onopen(p) }
 </script>
 
 <main>

@@ -50,7 +50,6 @@
     const given = castVoices([...new Set([...session.info.cast.map((c) => c.name), ...people])], session.cast)
     for (const [n, voice] of Object.entries(given)) if (session.cast[n]?.voice !== voice) { session.cast[n] = { ...session.cast[n], voice }; session.touch() }
     const off = speech?.watch((s) => { status = s })
-    speech?.prepare(steps.flatMap((s) => (s.beat.kind === 'line' ? [{ text: s.beat.line.text, voice: voiceOf(s.beat.line.character) }] : [])), session.lang)
     void play(0)
     return () => { off?.(); halt() }
   })
@@ -84,6 +83,8 @@
     let first = true
     while (i < queue.length && mine === run) {
       const step = queue[i]!
+      // In Pausen schon die nächsten Repliken rechnen
+      if (voiceOn) speech?.prepare(queue.slice(i).flatMap((s) => (s.beat.kind === 'line' ? [{ text: s.beat.line.text, voice: voiceOf(s.beat.line.character) }] : [])), session.lang)
       if (step.beat.kind === 'pause' || !speech || !voiceOn) {
         show(step); playing = true
         await wait(step.seconds * 1000)
@@ -130,7 +131,7 @@
   }
   function keys(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest('select, input')) return
-    if (e.key === ' ') { e.preventDefault(); playing ? stop() : void play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)) }
+    if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); playing ? stop() : void play(index >= line.shots.length - 1 ? 0 : Math.max(0, index)) }
     if (e.key === 'ArrowLeft') jump(index - 1)
     if (e.key === 'ArrowRight') jump(index + 1)
   }

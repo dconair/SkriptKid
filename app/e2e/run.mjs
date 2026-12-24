@@ -11,7 +11,7 @@ const { chromium, devices } = load()
 const root = fileURLToPath(new URL('..', import.meta.url))
 const out = process.env.E2E_OUT ?? root + 'test-results/'
 mkdirSync(out, { recursive: true })
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', ttf: 'font/ttf' }
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', ttf: 'font/ttf', wasm: 'application/wasm', json: 'application/json', jpg: 'image/jpeg' }
 const server = createServer((req, res) => {
   const file = normalize(new URL(req.url, 'http://x').pathname).replace(/^\/$/, '/index.html')
   try { const body = readFileSync(root + 'dist' + file); res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] ?? 'application/octet-stream' }).end(body) } catch { res.writeHead(404).end() }
@@ -19,14 +19,18 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const url = `http://127.0.0.1:${server.address().port}/`
 // Ohne UTF-8-Locale kann Chromium unter Linux keine Umlaute in Dateinamen schreiben.
-const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } })
+const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' }, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
 
 const results = []
 const ok = (cond, msg) => { if (!cond) throw new Error(msg) }
 const same = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}\n  erwartet ${JSON.stringify(b)}\n  bekommen ${JSON.stringify(a)}`)
-const only = process.argv[2]
+// „2/3“ startet nur die zweite von drei Gruppen, jeder andere Text filtert nach dem Namen.
+const part = process.argv[2]?.match(/^(\d+)\/(\d+)$/)
+const only = part ? '' : process.argv[2]
+let turn = 0
 async function test(name, fn, opts = {}, init) {
   if (only && !name.includes(only)) return
+  if (part && turn++ % Number(part[2]) !== Number(part[1]) - 1) return
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', acceptDownloads: true, ...opts })
   const page = await ctx.newPage()
   const errors = []
@@ -232,13 +236,13 @@ await Promise.all([
     ok((await page.$eval('.panel svg > path:last-child', (x) => x.getAttribute('stroke-width'))) === '3', 'Strich verloren')
   }),
   test('Fällt die Stimme aus, läuft das Animatic dort weiter', async (page) => {
-    await page.evaluate(() => { window.__failAt = 1 })
+    await page.evaluate(() => { window.__failText = 'Tarek? Bist' })
     await page.click('nav >> text=Storyboard'); await page.click('[aria-label="Szene 2 abspielen"]')
     await page.waitForSelector('text=läuft stumm weiter', { timeout: 20000 }); await page.waitForTimeout(150)
     ok(!(await page.textContent('.sub')).includes('Der sitzt da'), 'springt zurück: ' + (await page.textContent('.sub')))
   }, {}, mockClaude),
   test('Ein beschädigtes Skript versperrt die App nicht', async (page) => {
-    await page.evaluate(() => new Promise((done) => { const r = indexedDB.open('skriptkid'); r.onsuccess = () => { const t = r.result.transaction('projects', 'readwrite').objectStore('projects'); t.getAll().onsuccess = (e) => { const p = e.target.result[0]; p.shots = Object.fromEntries(Object.entries(p.shots).map(([k, v]) => [k, v.map((s) => ({ ...s, size: 'kaputt' }))])); t.put(p).onsuccess = done } } }))
+    await page.evaluate(() => new Promise((done) => { const r = indexedDB.open('skriptkid'); r.onsuccess = () => { const t = r.result.transaction('projects', 'readwrite').objectStore('projects'); t.getAll().onsuccess = (e) => { const p = e.target.result[0]; p.shots = Object.fromEntries(Object.entries(p.shots).map(([k, v]) => [k, v.map((s) => ({ ...s, size: 'kaputt', image: undefined }))])); t.put(p).onsuccess = done } } }))
     page.removeAllListeners('console'); page.removeAllListeners('pageerror')
     await page.reload(); await page.waitForSelector('text=lässt sich nicht anzeigen')
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Als Datei sichern')]); ok(dl.suggestedFilename().endsWith('.json'), 'keine Sicherung')
@@ -258,9 +262,9 @@ await Promise.all([
     ok(!(await page.$('dialog[open]')), 'Dialog bleibt offen')
   }),
   test('Claude schreibt eine Szene, die man prüft und übernimmt', async (page) => {
-    await page.click('text=Mit Claude schreiben')
+    await page.click('.switch >> text=Schreiben'); await page.click('.modes >> text=Erfinden')
     await page.fill('#desc', 'Zwei Brüder reparieren nachts ein Radio.')
-    await page.click('text=Szene schreiben')
+    await page.click('button.main:text-is("Szene schreiben")')
     await page.waitForSelector('text=Ins Skript übernehmen')
     const t = await page.textContent('.result')
     for (const x of ['INNEN. WERKSTATT – NACHT', 'KARIM', 'Radio', 'ohne Dialog', 'neu']) ok(t.includes(x), 'fehlt: ' + x)
@@ -275,7 +279,7 @@ await Promise.all([
   }, {}, mockClaude),
   test('Stelle überarbeiten bietet zwei Fassungen', async (page) => {
     await page.click('.ProseMirror .el-dialogue >> nth=0')
-    await page.click('text=Mit Claude schreiben'); await page.click('text=Stelle überarbeiten')
+    await page.click('.switch >> text=Schreiben'); await page.click('.modes >> text=Überarbeiten')
     await page.click('text=Kürzer'); await page.waitForSelector('text=B übernehmen'); await page.click('text=B übernehmen'); await page.waitForTimeout(300)
     ok((await lines(page)).some((l) => l[0] === 'dialogue' && l[1] === 'Gleich.'), 'Fassung B fehlt')
     await page.click('[aria-label="Rückgängig"]')
@@ -292,13 +296,122 @@ await Promise.all([
     ok((await page.textContent('.sub')).length > 3, 'Untertitel fehlt')
     await page.keyboard.press('Escape')
   }, {}, mockClaude),
+  test('Einsprechen: Geratenes zuordnen, zwei Szenen in einem Schritt', async (page) => {
+    await page.click('.switch >> text=Schreiben')
+    await page.fill('#talk', 'Nachts in der Werkstatt …'); await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take')
+    ok((await page.textContent('.check')).startsWith('1 Replik ist geraten'), 'Hinweis: ' + (await page.textContent('.check')))
+    await page.click('.cue button.unsure'); await page.click('.pick >> text=OSKAR')
+    ok(!(await page.$('.cue button.unsure')), 'Markierung bleibt')
+    ok((await page.textContent('.check')).startsWith('Alle Repliken'), 'Hinweis nach der Zuordnung')
+    const before = (await lines(page)).length
+    await page.click('text=Ins Skript übernehmen'); await page.waitForTimeout(300)
+    const all = await lines(page), at = all.findIndex((l) => l[1] === 'INNEN. WERKSTATT – NACHT')
+    same(all.slice(at, at + 9), [['scene', 'INNEN. WERKSTATT – NACHT'], ['action', 'MIRA (35) räumt auf.'], ['character', 'MIRA'], ['dialogue', 'Du bist zu spät.'], ['character', 'OSKAR'], ['parenthetical', '(leise)'], ['dialogue', 'Der Zug.'], ['scene', 'INNEN. HOF – NACHT'], ['character', 'BEN']], 'Skript')
+    await page.click('nav >> text=Auszüge')
+    ok((await page.inputValue('[aria-label="Aussehen von MIRA"]')) === '35, sehr geordnet', 'Beschreibung fehlt in den Auszügen')
+    await page.click('nav >> text=Skript'); await page.click('[aria-label="Rückgängig"]')
+    same((await lines(page)).length, before, 'ein Schritt zurück nimmt alles zurück')
+  }, {}, mockClaude),
+  test('Einsprechen ohne Ort führt die aktuelle Szene weiter', async (page) => {
+    await page.click('.strips .strip >> nth=1'); await page.waitForTimeout(150)
+    await page.click('.switch >> text=Schreiben')
+    const scenes = await page.$$eval('.strips .no', (n) => n.length)
+    await page.fill('#talk', 'OHNE ORT'); await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take')
+    ok((await page.textContent('.paper h3')).includes('Weiter in Szene 2'), 'Überschrift')
+    await page.click('text=Ins Skript übernehmen'); await page.waitForTimeout(300)
+    same(await page.$$eval('.strips .no', (n) => n.length), scenes, 'keine neue Szene')
+    const all = await lines(page), i = all.findIndex((l) => l[1] === 'Du bist zu spät.')
+    ok(all.slice(0, i).filter((l) => l[0] === 'scene').length === 2, 'steht nicht am Ende von Szene 2')
+    await page.click('nav >> text=Storyboard')
+    const shots = () => page.locator('[data-scene]').nth(1).locator('li').count()
+    same(await shots(), 5, 'Bild angehängt')
+    await page.click('nav >> text=Skript'); await page.click('[aria-label="Rückgängig"]'); await page.click('nav >> text=Storyboard')
+    same(await shots(), 4, 'Rückgängig nimmt auch das Bild zurück')
+    await page.click('nav >> text=Skript'); await page.click('[aria-label="Wiederholen"]'); await page.click('nav >> text=Storyboard')
+    same(await shots(), 5, 'Wiederholen bringt es wieder')
+  }, {}, mockClaude),
+  test('Eingesprochenes übersteht Wechsel und Neustart, leeres Skript bekommt eine Szene', async (page) => {
+    await fresh(page)
+    await page.click('.switch >> text=Schreiben'); await page.fill('#talk', 'OHNE ORT')
+    await page.click('.modes >> text=Überarbeiten'); await page.click('.modes >> text=Einsprechen'); same(await page.inputValue('#talk'), 'OHNE ORT', 'nach Moduswechsel')
+    await page.click('nav >> text=Storyboard'); await page.click('nav >> text=Skript'); same(await page.inputValue('#talk'), 'OHNE ORT', 'nach Ansichtswechsel')
+    await page.waitForTimeout(700); await page.reload(); await page.waitForSelector('.ProseMirror'); await page.click('.switch >> text=Schreiben'); same(await page.inputValue('#talk'), 'OHNE ORT', 'nach Neustart')
+    await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take'); await page.click('nav >> text=Storyboard'); await page.click('nav >> text=Skript')
+    ok(await page.$('.take'), 'Vorschlag ist nach dem Wechsel weg')
+    await page.click('text=Ins Skript übernehmen'); await page.waitForTimeout(300)
+    same((await lines(page))[0][0], 'scene', 'Szene fehlt'); same(await page.$$eval('.strips .no', (n) => n.length), 1, 'Streifen')
+    await page.click('nav >> text=Storyboard'); same(await page.$$eval('.panel', (n) => n.length), 1, 'Bild fehlt')
+  }, {}, mockClaude),
+  test('Einsprechen geht auch ohne Claude', async (page) => {
+    await page.click('.switch >> text=Schreiben')
+    await page.fill('#talk', 'Juna sagt bist du noch da und dann Tarek antwortet ja klar'); await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take')
+    same(await page.$$eval('.cue > button', (b) => b.map((x) => x.textContent.trim())), ['JUNA', 'TAREK'], 'Namen')
+    await page.click('text=Ins Skript übernehmen'); await page.waitForTimeout(200)
+    ok((await lines(page)).some((l) => l[1] === 'Bist du noch da.'), 'Replik fehlt')
+  }),
+  test('Server: Bilder zeichnen, eigene Bilder bleiben, Diktat wächst mit', async (page) => {
+    const seen = { image: [], ai: [], listen: [] }
+    let slow = 0
+    await page.route('https://server.test/**', async (route) => {
+      const r = route.request(), path = new URL(r.url()).pathname
+      if (slow) await new Promise((go) => setTimeout(go, slow))
+      if (r.headers().authorization !== 'Bearer ' + 'z'.repeat(24)) return route.fulfill({ status: 401, json: { ok: false, error: 'Code falsch' } })
+      if (path === '/v1/listen') { seen.listen.push([r.url(), r.postDataBuffer().subarray(0, 4).toString()]); return route.fulfill({ json: { ok: true, data: 'Juna sagt hallo.' } }) }
+      const b = r.postDataJSON()
+      if (path === '/v1/image') { seen.image.push(b); return route.fulfill({ json: { ok: true, data: await page.evaluate(([w, h]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, w, h); return c.toDataURL('image/jpeg') }, b.kind === 'figur' ? [448, 448] : [1024, 576]) } }) }
+      if (path === '/v1/ai/speak') return route.fulfill({ json: { ok: true, data: { characters: [], scenes: [{ heading: { place: 'INT', location: '', sub: '', time: '' }, lines: [{ type: 'dialogue', speaker: 'JUNA', sure: true, note: '', text: b.instruction.includes('hallo') ? 'Hallo.' : 'fehlt' }], shots: [] }] } } })
+      seen.ai.push([path, b])
+      return route.fulfill({ json: { ok: true, data: { looks: b.shots.flatMap((s) => s.names).map((name) => ({ name, look: 'erfunden' })), pictures: b.shots.map((s, i) => `Picture ${i}.`) } } })
+    })
+    await page.click('[aria-label="Skript und Verbindung einstellen"]')
+    await page.fill('input[type=url]', 'https://server.test'); await page.fill('input[type=password]', 'z'.repeat(24)); await page.click('text=Verbinden'); await page.waitForSelector('text=Verbindung gespeichert'); await page.keyboard.press('Escape')
+    await page.click('.title'); await page.setInputFiles('input[type=file]', { name: 'a.fountain', mimeType: 'text/plain', buffer: Buffer.from('INNEN. BÜRO – TAG\n\nLENA (30), rote Locken, tippt.\n\nLENA\nFertig.\n\nSie geht.\n') }); await page.waitForSelector('.ProseMirror')
+    await page.click('nav >> text=Storyboard'); await page.click('text=Bilder aus dem Skript ableiten')
+    const own = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await page.click('.panel >> nth=2'); await page.setInputFiles('dialog input[type=file]', { name: 'x.png', mimeType: 'image/png', buffer: own }); await page.waitForSelector('text=Bild tauschen'); await page.keyboard.press('Escape')
+    const count = await page.$$eval('.panel', (p) => p.length)
+    await page.click('text=Bilder zeichnen lassen'); await page.waitForSelector('text=Neu zeichnen lassen', { timeout: 8000 })
+    same(seen.ai.length, 1, 'eine Anfrage an Claude')
+    same(seen.ai[0][1].people, [{ name: 'LENA', about: 'LENA (30), rote Locken, tippt.' }], 'Aussehen vom ersten Auftritt')
+    same(seen.image.filter((x) => x.kind === 'figur').length, 1, 'ein Figurenbild')
+    const drawn = seen.image.filter((x) => x.kind === 'bild')
+    same(drawn.length, count - 1, 'gezeichnete Bilder ohne das eigene')
+    ok(drawn.filter((x) => x.size !== 'totale' && x.people.length).every((x) => x.refs[0]?.name === 'LENA'), 'Vorlage fehlt')
+    await page.click('text=Neu zeichnen lassen'); await page.waitForTimeout(200); await page.waitForSelector('text=Neu zeichnen lassen')
+    same(seen.image.filter((x) => x.kind === 'bild').length, 2 * (count - 1), 'eigenes Bild bleibt auch beim zweiten Mal')
+    // Bilder überstehen den Neustart, obwohl sie getrennt gespeichert sind
+    const pictures = () => page.$$eval('.panel image', (i) => i.map((x) => x.getAttribute('href').length))
+    const had = await pictures(); same(had.length, count, 'Bilder in der Ansicht')
+    await page.waitForTimeout(800); await page.reload(); await page.waitForSelector('.ProseMirror'); await page.click('nav >> text=Storyboard'); await page.waitForSelector('.panel')
+    same(await pictures(), had, 'Bilder nach dem Neustart')
+    // Ein Foto, das während des Zeichnens dazukommt, bleibt
+    slow = 500
+    await page.click('text=Neu zeichnen lassen'); await page.click('.panel >> nth=1'); await page.setInputFiles('dialog input[type=file]', { name: 'x.png', mimeType: 'image/png', buffer: own }); await page.waitForTimeout(200)
+    const mine = await page.$eval('dialog .pad image', (i) => i.getAttribute('href')); await page.keyboard.press('Escape')
+    await page.waitForSelector('text=Neu zeichnen lassen', { timeout: 8000 })
+    same((await page.$$eval('.panel image', (i) => i.map((x) => x.getAttribute('href'))))[1] === mine, true, 'Foto während des Zeichnens überschrieben')
+    // Der letzte Satz ist noch unterwegs, wenn schon geordnet wird
+    await page.click('nav >> text=Skript'); await page.click('.switch >> text=Schreiben'); await page.click('.row >> text=Einsprechen')
+    await page.waitForTimeout(3500); await page.click('text=Als Skript ordnen'); await page.waitForSelector('.take', { timeout: 9000 })
+    ok((await page.textContent('.paper')).includes('Hallo.'), 'letzter Satz fehlt')
+    same(seen.listen[0][1], 'RIFF', 'Tonformat')
+    ok(seen.listen[0][0].includes('lang=de') && seen.listen[0][0].includes('LENA'), 'Namen als Hilfe: ' + seen.listen[0][0])
+  }),
+  test('Stimmen: echtes Modell spricht Deutsch und Englisch', async (page) => {
+    await page.click('.title'); await page.setInputFiles('input[type=file]', { name: 's.fountain', mimeType: 'text/plain', buffer: Buffer.from('INNEN. BAR – TAG\n\nKATE\nAre you open?\n\nEMRE\nNoch nicht.\n') }); await page.waitForSelector('.ProseMirror')
+    await page.evaluate(() => { window.__clips = []; const make = AudioContext.prototype.createBuffer; AudioContext.prototype.createBuffer = function (...a) { const b = make.apply(this, a); const put = b.copyToChannel.bind(b); b.copyToChannel = (d, c) => { let sum = 0; for (const x of d) sum += x * x; window.__clips.push([b.duration, Math.sqrt(sum / d.length)]); put(d, c) }; return b } })
+    await page.click('nav >> text=Storyboard'); await page.click('text=Bilder aus dem Skript ableiten'); await page.click('[aria-label="Szene 1 abspielen"]')
+    await page.waitForFunction(() => window.__clips.length === 2, null, { timeout: 60000 })
+    for (const [seconds, loud] of await page.evaluate(() => window.__clips)) ok(seconds > 0.5 && seconds < 4 && loud > 0.03, `Ton unplausibel: ${seconds} s, Pegel ${loud}`)
+    ok(!(await page.$('.note[role=alert]')), 'Fehlermeldung im Animatic')
+  }),
   test('Telefon: schreiben, wechseln, beschreiben', async (page) => {
     await page.tap('.ProseMirror .el >> nth=1')
     await page.tap('.types >> text=Figur')
     same((await lines(page))[1][0], 'character', 'Elementleiste')
     await page.tap('.types >> text=Handlung')
     for (const t of ['Szenen', 'Storyboard', 'Auszüge', 'Skript']) await page.tap(`.bottom >> text=${t}`)
-    await page.tap('text=Beschreiben'); await page.waitForSelector('#desc')
+    await page.tap('text=Beschreiben'); await page.waitForSelector('#talk')
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Seite ist breiter als das Telefon')
   }, { ...devices['iPhone 15'], reducedMotion: 'reduce' }, mockClaude),
 ])
@@ -313,14 +426,33 @@ function mockClaude() {
     shots: [{ size: 'halbtotale', angle: 'normal', move: 'fest', figures: [{ name: 'KARIM', side: 'links', facing: 'rechts', pose: 'sitzt' }], set: ['tisch', 'lampe'], caption: 'Werkbank', covers: [0] }, { size: 'gross', angle: 'normal', move: 'fest', figures: [{ name: 'KARIM', side: 'mitte', facing: 'kamera', pose: 'sitzt' }], set: [], caption: 'Karim', covers: [1, 2] }],
   }
   const rewrite = { variants: ['Zwei Minuten.', 'Gleich.'].map((text, i) => ({ note: 'Ansatz ' + i, elements: [{ type: 'character', text: 'OSKAR' }, { type: 'parenthetical', text: '(zur Thermoskanne)' }, { type: 'dialogue', text }] })) }
+  const line = (speaker, text, sure = true, note = '') => ({ type: speaker ? 'dialogue' : 'action', speaker, sure, note, text })
+  const heading = (location) => ({ place: 'INT', location, sub: '', time: location ? 'NACHT' : '' })
+  const take = (location) => ({
+    characters: [{ name: 'MIRA', description: '35, sehr geordnet', speaks: true, pitch: 'hoch' }, { name: 'BEN', description: '28', speaks: true, pitch: 'tief' }],
+    scenes: [
+      { heading: heading(location), synopsis: 'Zwei Geschwister.', extras: [], props: ['Plane'], lines: [line('', 'MIRA (35) räumt auf.'), line('MIRA', 'Du bist zu spät.'), line('BEN', 'Der Zug.', false, 'leise')], shots: [{ size: 'nah', angle: 'normal', move: 'fest', figures: [{ name: 'BEN', side: 'mitte', facing: 'kamera', pose: 'steht' }], set: [], caption: 'Ben', covers: [2] }] },
+      ...(location ? [{ heading: heading('Hof'), synopsis: '', extras: [], props: [], lines: [line('BEN', 'Weg hier.')], shots: [] }] : []),
+    ],
+  })
   const sample = async () => {}
-  sample.json = async (input) => { window.__calls.push(input); await new Promise((r) => setTimeout(r, window.__delay ?? 60)); return input.includes('Überarbeite die Stelle') ? rewrite : scene }
-  let handler = () => {}
-  const tts = {
-    stop: async () => {}, onLine: (h) => { handler = h; return () => {} },
-    speak: async (list) => { for (const [line, l] of list.entries()) { if (window.__failAt === window.__spoken.length) { window.__failAt = -1; throw { code: 'rate_limited' } } window.__spoken.push(l); handler({ line }); await new Promise((r) => setTimeout(r, 120)) } },
+  sample.json = async (input) => {
+    window.__calls.push(input); await new Promise((r) => setTimeout(r, window.__delay ?? 60))
+    if (input.includes('Ordne das Diktat')) return take(input.includes('OHNE ORT') ? '' : 'Werkstatt')
+    return input.includes('Überarbeite die Stelle') ? rewrite : scene
   }
-  window.claude = { use: async (n) => ({ sample, tts })[n] ?? null }
+  // Nachbau der Stimmen: antwortet sofort mit einem kurzen Ton und merkt sich, was gesprochen wurde.
+  window.Worker = class {
+    postMessage(m) {
+      const reply = (data) => setTimeout(() => this.onmessage?.({ data }), 5)
+      if (m.kind === 'load') { reply({ kind: 'progress', share: 1 }); reply({ kind: 'ready' }); return }
+      if (window.__failText && m.text.startsWith(window.__failText)) { reply({ kind: 'error', id: m.id, message: 'Die Stimme ist ausgefallen.' }); return }
+      window.__spoken.push(m)
+      reply({ kind: 'clip', id: m.id, audio: new Float32Array(6000).fill(0.01), rate: 44100 })
+    }
+    terminate() {}
+  }
+  window.claude = { use: async (n) => ({ sample })[n] ?? null }
 }
 
 await browser.close()
